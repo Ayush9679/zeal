@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import concurrently from 'concurrently';
 
 const command = process.argv[2];
 const npmCli = process.env.npm_execpath;
@@ -21,17 +22,12 @@ function run(workspace) {
 }
 
 if (command === 'dev') {
-  const children = workspaces.map(run);
-  const stop = () => children.forEach((child) => child.kill());
-  process.on('SIGINT', stop);
-  process.on('SIGTERM', stop);
-  for (const child of children)
-    child.on('exit', (code) => {
-      if (code) {
-        stop();
-        process.exitCode = code;
-      }
-    });
+  const tasks = workspaces.map((workspace) => ({
+    command: `"${process.execPath}" "${npmCli}" run dev --workspace ${workspace}`,
+    name: workspace,
+  }));
+  await concurrently(tasks, { killOthersOn: ['failure'], prefix: 'name' })
+    .result;
 } else {
   for (const workspace of workspaces) {
     const code = await new Promise((resolve) =>
