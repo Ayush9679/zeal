@@ -1,0 +1,48 @@
+{
+  "name": "@zeal/api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "db:generate": "prisma generate",
+    "db:validate": "prisma validate",
+    "db:migrate": "prisma migrate dev",
+    "db:seed": "tsx prisma/seed.ts"
+  },
+  "dependencies": {
+    "express": "^5.0.0",
+    "@prisma/client": "^7.0.0",
+    "@prisma/adapter-pg": "^7.0.0",
+    "pg": "^8.0.0",
+    "zod": "^4.0.0",
+    "multer": "^2.0.0",
+    "bcryptjs": "^3.0.0",
+    "express-session": "^1.18.0",
+    "connect-pg-simple": "^10.0.0",
+    "helmet": "^8.0.0",
+    "cors": "^2.8.0",
+    "express-rate-limit": "^8.0.0",
+    "dotenv": "^17.0.0",
+    "pino-http": "^11.0.0",
+    "@aws-sdk/client-s3": "^3.0.0",
+    "@aws-sdk/s3-request-presigner": "^3.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/express": "^5.0.0",
+    "@types/pg": "^8.0.0",
+    "@types/multer": "^2.0.0",
+    "@types/express-session": "^1.18.0",
+    "@types/connect-pg-simple": "^7.0.0",
+    "@types/cors": "^2.8.0",
+    "@types/supertest": "^6.0.0",
+    "prisma": "^7.0.0",
+    "typescript": "^5.0.0",
+    "tsx": "^4.0.0",
+    "vitest": "^5.0.0",
+    "supertest": "^7.0.0"
+  }
+}

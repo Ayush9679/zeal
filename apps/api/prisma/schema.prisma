@@ -1,0 +1,77 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Admin {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+  reviews      PaymentReview[]
+}
+
+model Department {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  createdAt DateTime @default(now())
+  events    Event[]
+}
+
+model Event {
+  id             String         @id @default(cuid())
+  slug           String         @unique
+  title          String
+  departmentId   String
+  department     Department     @relation(fields: [departmentId], references: [id])
+  coordinators   Coordinator[]
+  registrations  Registration[]
+  createdAt      DateTime       @default(now())
+}
+
+model Coordinator {
+  id        String @id @default(cuid())
+  name      String
+  email     String?
+  eventId   String
+  event     Event  @relation(fields: [eventId], references: [id])
+}
+
+model Registration {
+  id            String        @id @default(cuid())
+  eventId       String
+  event         Event         @relation(fields: [eventId], references: [id])
+  applicantName String
+  applicantEmail String
+  createdAt     DateTime      @default(now())
+  paymentProof  PaymentProof?
+}
+
+model PaymentProof {
+  id             String         @id @default(cuid())
+  registrationId String         @unique
+  registration   Registration   @relation(fields: [registrationId], references: [id])
+  storageKey     String
+  createdAt      DateTime       @default(now())
+  review         PaymentReview?
+}
+
+model PaymentReview {
+  id             String       @id @default(cuid())
+  paymentProofId String       @unique
+  paymentProof   PaymentProof @relation(fields: [paymentProofId], references: [id])
+  adminId        String
+  admin          Admin        @relation(fields: [adminId], references: [id])
+  decision       String
+  reviewedAt     DateTime     @default(now())
+}
+
+model PortalSettings {
+  id        String   @id @default("main")
+  title     String
+  updatedAt DateTime @updatedAt
+}

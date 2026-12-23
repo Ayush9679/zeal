@@ -1,0 +1,33 @@
+{
+  "name": "mangalmay-zeal-portal",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "postinstall": "node scripts/workspaces.mjs db:generate",
+    "dev": "node scripts/workspaces.mjs dev",
+    "build": "node scripts/workspaces.mjs build",
+    "lint": "eslint .",
+    "typecheck": "node scripts/workspaces.mjs typecheck",
+    "test": "node scripts/workspaces.mjs test",
+    "format": "prettier --write .",
+    "db:up": "docker compose up -d db",
+    "db:down": "docker compose down",
+    "db:generate": "node scripts/workspaces.mjs db:generate",
+    "db:validate": "node scripts/workspaces.mjs db:validate",
+    "db:migrate": "node scripts/workspaces.mjs db:migrate",
+    "db:seed": "node scripts/workspaces.mjs db:seed"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.0.0",
+    "concurrently": "^9.0.0",
+    "eslint": "^9.0.0",
+    "prettier": "^3.0.0",
+    "typescript-eslint": "^8.0.0"
+  }
+}

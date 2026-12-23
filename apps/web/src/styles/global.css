@@ -1,0 +1,10 @@
+@import 'tailwindcss';
+:root {
+  --color-primary: #911e75;
+  --color-white: #ffffff;
+  --color-soft-pink: #faf5f9;
+  --color-warm-off-white: #f8f6f4;
+  --color-heading: #241c24;
+  --color-secondary: #6b6169;
+  --color-border: #e8dde5;
+}
