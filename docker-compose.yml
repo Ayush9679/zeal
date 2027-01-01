@@ -5,6 +5,8 @@ services:
       dockerfile: apps/api/Dockerfile
     ports:
       - '${API_HOST_PORT:-8001}:8001'
+    volumes:
+      - event_banner_data:/app/apps/api/data/event-banners
     environment:
       NODE_ENV: development
       PORT: 8001
@@ -15,6 +17,15 @@ services:
       REGISTRATION_ENABLED: ${REGISTRATION_ENABLED:-true}
       STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
       UPLOAD_DIR: /app/apps/api/uploads
+      EVENT_BANNER_STORAGE_DRIVER: ${EVENT_BANNER_STORAGE_DRIVER:-local}
+      EVENT_BANNER_LOCAL_DIR: /app/apps/api/data/event-banners
+      EVENT_BANNER_LOCAL_PERSISTENT: ${EVENT_BANNER_LOCAL_PERSISTENT:-true}
+      EVENT_BANNER_MAX_SIZE: ${EVENT_BANNER_MAX_SIZE:-5242880}
+      EVENT_BANNER_MAX_OUTPUT_SIZE: ${EVENT_BANNER_MAX_OUTPUT_SIZE:-20971520}
+      EVENT_BANNER_MAX_INPUT_DIMENSION: ${EVENT_BANNER_MAX_INPUT_DIMENSION:-8000}
+      EVENT_BANNER_MAX_DECODED_PIXELS: ${EVENT_BANNER_MAX_DECODED_PIXELS:-40000000}
+      EVENT_BANNER_MAX_OUTPUT_WIDTH: ${EVENT_BANNER_MAX_OUTPUT_WIDTH:-1600}
+      EVENT_BANNER_WEBP_QUALITY: ${EVENT_BANNER_WEBP_QUALITY:-82}
       EMAIL_ENABLED: ${EMAIL_ENABLED:-false}
       EMAIL_PRIMARY_PROVIDER: ${EMAIL_PRIMARY_PROVIDER:-brevo}
       EMAIL_SECONDARY_PROVIDER: ${EMAIL_SECONDARY_PROVIDER:-resend}
@@ -126,3 +137,4 @@ services:
 
 volumes:
   redis_data:
+  event_banner_data:

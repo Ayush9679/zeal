@@ -9,6 +9,7 @@ import type { Department, Event, PortalSettings, Registration } from '../../type
 import { collegeName } from '../../features/registrations/colleges';
 import { FeeBreakdown } from '../../components/FeeBreakdown';
 import { eventFee } from '../../lib/eventPresentation';
+import { assetUrl } from '../../lib/assetUrl';
 import { searchRegistrations } from '../../features/registrations/search';
 
 const links = [
@@ -98,16 +99,72 @@ export function Dashboard() {
 const blankEvent: Event = { id: '', slug: '', name: '', festivalName: '', departmentId: '', category: 'technical', description: '', rules: [], coordinatorIds: [], fee: null, displayPrice: '', pricingMode: 'individual', published: false, date: '', startTime: '', endTime: '', venue: '', minTeamSize: 1, maxTeamSize: 1, registrationOpen: false, cancelled: false, notifyRegistrants: false, criticalUpdateNote: '' };
 export function ManageEvents() {
   const { events, departments, refresh, role } = usePortal();
-  const [editing, setEditing] = useState<Event | null>(null); const [search, setSearch] = useState(''); const [department, setDepartment] = useState('all');
+  const [editing, setEditing] = useState<Event | null>(null);
+  const [search, setSearch] = useState('');
+  const [department, setDepartment] = useState('all');
+  const [bannerFile, setBannerFile] = useState<File | null>(null);
+  const [bannerRemoved, setBannerRemoved] = useState(false);
+  const [bannerPreviewUrl, setBannerPreviewUrl] = useState('');
+  const [bannerError, setBannerError] = useState('');
+  const [bannerMaxBytes, setBannerMaxBytes] = useState(5 * 1024 * 1024);
+  const [saving, setSaving] = useState(false);
   const editParticipationType = editing?.participationType || (editing?.pricingMode === 'team' ? 'group' : 'individual');
-  if (role !== 'ADMIN') return <Navigate to="/admin" replace />;
   const shown = events.filter((event) => (department === 'all' || event.departmentId === department) && `${event.name} ${event.festivalName}`.toLowerCase().includes(search.toLowerCase()));
-  async function save(e: FormEvent) { e.preventDefault(); if (!editing) return; if (editParticipationType !== 'individual' && (!Number.isInteger(editing.minTeamSize) || !Number.isInteger(editing.maxTeamSize) || editing.minTeamSize < 2 || editing.maxTeamSize < editing.minTeamSize)) { toast.error('Group sizes must be whole numbers, start at 2, and maximum must be at least minimum.'); return; } try { await service.saveEvent({ ...editing, participationType: editParticipationType }); await refresh(); setEditing(null); toast.success('Event saved'); } catch (error) { toast.error(errorText(error)); } }
+
+  useEffect(() => {
+    if (!editing || bannerRemoved) { setBannerPreviewUrl(''); return; }
+    let active = true;
+    let objectUrl = '';
+    if (bannerFile) {
+      objectUrl = URL.createObjectURL(bannerFile);
+      setBannerPreviewUrl(objectUrl);
+    } else if (editing.bannerUrl?.startsWith('/api/event-banners/')) {
+      setBannerPreviewUrl('');
+      void apiDownload(editing.bannerUrl).then((blob) => {
+        if (!active) return;
+        objectUrl = URL.createObjectURL(blob);
+        setBannerPreviewUrl(objectUrl);
+      }).catch((error) => { if (active) setBannerError(errorText(error)); });
+    } else {
+      setBannerPreviewUrl(editing.bannerUrl ? assetUrl(editing.bannerUrl) : '');
+    }
+    return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [editing?.id, editing?.bannerUrl, bannerFile, bannerRemoved]);
+  useEffect(() => {
+    void apiRequest<{ maxBytes: number }>('/api/event-banner-policy')
+      .then((policy) => { if (Number.isFinite(policy.maxBytes) && policy.maxBytes > 0) setBannerMaxBytes(policy.maxBytes); })
+      .catch(() => undefined);
+  }, []);
+
+  function openEditor(event: Event) {
+    setBannerFile(null); setBannerRemoved(false); setBannerError(''); setEditing(event);
+  }
+  function chooseBanner(file?: File) {
+    if (!file) return;
+    const extension = file.name.toLowerCase().split('.').pop();
+    if (!['jpg', 'jpeg', 'png', 'webp'].includes(extension || '')) { setBannerError('Choose a JPEG, PNG, or WebP image.'); return; }
+    if (file.size > bannerMaxBytes) { setBannerError(`Banner images must be ${(bannerMaxBytes / (1024 * 1024)).toFixed(1)} MB or smaller.`); return; }
+    setBannerError(''); setBannerRemoved(false); setBannerFile(file);
+  }
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (!editing || saving) return;
+    if (editParticipationType !== 'individual' && (!Number.isInteger(editing.minTeamSize) || !Number.isInteger(editing.maxTeamSize) || editing.minTeamSize < 2 || editing.maxTeamSize < editing.minTeamSize)) { toast.error('Group sizes must be whole numbers, start at 2, and maximum must be at least minimum.'); return; }
+    setSaving(true);
+    try {
+      const artworkChange = bannerFile ? { file: bannerFile } : bannerRemoved ? { remove: true } : undefined;
+      await service.saveEvent({ ...editing, participationType: editParticipationType }, artworkChange);
+      await refresh(); setEditing(null); setBannerFile(null); setBannerRemoved(false); setBannerError(''); toast.success('Event saved');
+    } catch (error) { toast.error(errorText(error)); }
+    finally { setSaving(false); }
+  }
   async function archive(event: Event) { try { await service.archiveEvent(event.id); await refresh(); toast.success('Event archived'); } catch (error) { toast.error(errorText(error)); } }
   async function remove(event: Event) { if (!window.confirm(`Delete ${event.name}?`)) return; try { await service.deleteEvent(event.id); await refresh(); toast.success('Event deleted'); } catch (error) { toast.error(errorText(error)); } }
-  return <Page title="Manage Events" action={<button className="button" onClick={() => setEditing({ ...blankEvent, departmentId: departments[0]?.id || '' })}>Add New Event</button>}>
+  if (role !== 'ADMIN') return <Navigate to="/admin" replace />;
+
+  return <Page title="Manage Events" action={<button className="button" onClick={() => openEditor({ ...blankEvent, departmentId: departments[0]?.id || '' })}>Add New Event</button>}>
     <div className="panel"><div className="toolbar"><input aria-label="Search events" placeholder="Search events" value={search} onChange={(e) => setSearch(e.target.value)} /><select aria-label="Department" value={department} onChange={(e) => setDepartment(e.target.value)}><option value="all">All departments</option>{departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></div>
-    <div className="table-wrap"><table className="manage-events-table"><thead><tr><th>Event Name</th><th>Festival Name</th><th>Department</th><th>Fee</th><th>Date</th><th>Venue</th><th>Status</th><th>Actions</th></tr></thead><tbody>{shown.map((event) => <tr key={event.id}><td>{event.name}</td><td>{event.festivalName}</td><td>{departmentLabel(event, departments)}</td><td>{eventFee(event)}</td><td>{event.date || 'Schedule confirmation required'}</td><td>{event.venue || 'Venue to be announced'}</td><td>{event.published ? 'Published' : 'Unpublished'} · {event.registrationOpen ? 'Open' : 'Closed'}</td><td className="event-action-cell"><div className="row-actions"><button onClick={() => setEditing({ ...event, displayPrice: event.displayPrice || (event.fee === null ? '' : String(event.fee)) })}>Edit</button><button onClick={() => void archive(event)}>Archive</button><button onClick={() => void remove(event)}>Delete</button></div></td></tr>)}</tbody></table></div>
+    <div className="table-wrap"><table className="manage-events-table"><thead><tr><th>Event Name</th><th>Festival Name</th><th>Department</th><th>Fee</th><th>Date</th><th>Venue</th><th>Status</th><th>Actions</th></tr></thead><tbody>{shown.map((event) => <tr key={event.id}><td>{event.name}</td><td>{event.festivalName}</td><td>{departmentLabel(event, departments)}</td><td>{eventFee(event)}</td><td>{event.date || 'Schedule confirmation required'}</td><td>{event.venue || 'Venue to be announced'}</td><td>{event.published ? 'Published' : 'Unpublished'} · {event.registrationOpen ? 'Open' : 'Closed'}</td><td className="event-action-cell"><div className="row-actions"><button onClick={() => openEditor({ ...event, displayPrice: event.displayPrice || (event.fee === null ? '' : String(event.fee)) })}>Edit</button><button onClick={() => void archive(event)}>Archive</button><button onClick={() => void remove(event)}>Delete</button></div></td></tr>)}</tbody></table></div>
     {!shown.length && <p>No events found.</p>}</div>
     {editing && <div className="dialog-backdrop"><div className="dialog" role="dialog" aria-modal="true" aria-label={editing.id ? 'Edit event' : 'Add event'}><h2>{editing.id ? 'Edit Event' : 'Add Event'}</h2><form onSubmit={save}><div className="fields">
       <label>Event Name<input required value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} /></label>
@@ -121,20 +178,33 @@ export function ManageEvents() {
       <label>Participation Type<select value={editing.participationType || (editing.pricingMode === 'team' ? 'group' : 'individual')} onChange={(e) => { const participationType = e.target.value as NonNullable<Event['participationType']>; setEditing({ ...editing, participationType, minTeamSize: participationType === 'individual' ? 1 : Math.max(2, editing.minTeamSize), maxTeamSize: participationType === 'individual' ? 1 : Math.max(2, editing.maxTeamSize) }); }}><option value="individual">Individual</option><option value="group">Group</option><option value="individual_and_group">Individual + Group</option></select></label>
       <label>Pricing Basis<select value={editing.pricingMode} onChange={(e) => setEditing({ ...editing, pricingMode: e.target.value as Event['pricingMode'] })}><option value="individual">Per Student</option><option value="team" disabled={editParticipationType === 'individual_and_group'}>Fixed Per Team</option></select></label>
       {editParticipationType === 'individual_and_group' && <p className="muted">Mixed participation uses per-student pricing so the individual option has a clear fee. Existing fixed team fees remain unchanged until this setting is saved.</p>}
-      {editParticipationType !== 'individual' && <><label>Minimum Group Size<input type="number" min="2" step="1" value={editing.minTeamSize} onChange={(e) => setEditing({ ...editing, minTeamSize: Number(e.target.value) })} /></label>
-      <label>Maximum Group Size<input type="number" min={Math.max(2, editing.minTeamSize)} step="1" value={editing.maxTeamSize} onChange={(e) => setEditing({ ...editing, maxTeamSize: Number(e.target.value) })} /></label></>}
+      {editParticipationType !== 'individual' && <><label>Minimum Group Size<input type="number" min="2" step="1" value={editing.minTeamSize} onChange={(e) => setEditing({ ...editing, minTeamSize: Number(e.target.value) })} /></label><label>Maximum Group Size<input type="number" min={Math.max(2, editing.minTeamSize)} step="1" value={editing.maxTeamSize} onChange={(e) => setEditing({ ...editing, maxTeamSize: Number(e.target.value) })} /></label></>}
       <label>Event Date<input type="date" value={editing.date} onChange={(e) => setEditing({ ...editing, date: e.target.value })} /></label>
       <label>Start Time<input type="time" value={editing.startTime} onChange={(e) => setEditing({ ...editing, startTime: e.target.value })} /></label>
       <label>End Time<input type="time" value={editing.endTime} onChange={(e) => setEditing({ ...editing, endTime: e.target.value })} /></label>
       <label>Venue<input value={editing.venue} onChange={(e) => setEditing({ ...editing, venue: e.target.value })} /></label>
+      <section className="event-banner-manager" aria-labelledby="event-banner-heading">
+        <div><h3 id="event-banner-heading">Event banner</h3><p className="muted">JPEG, PNG, or WebP · up to {(bannerMaxBytes / (1024 * 1024)).toFixed(1)} MB · optimized automatically</p></div>
+        {bannerPreviewUrl && !bannerRemoved ? <img className="event-banner-preview" src={bannerPreviewUrl} alt={`${editing.name || 'Event'} banner preview`} /> : <div className="event-banner-empty">{bannerRemoved ? 'Banner will be removed when you save.' : 'No event banner selected.'}</div>}
+        <label className="event-banner-drop" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); chooseBanner(e.dataTransfer.files[0]); }}>
+          <span>{bannerFile ? bannerFile.name : 'Drop a banner image here, or choose a file'}</span>
+          <input aria-label="Choose event banner" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" onChange={(e) => chooseBanner(e.target.files?.[0])} />
+        </label>
+        <div className="event-banner-actions">
+          {bannerFile && <button type="button" className="outline-button" onClick={() => { setBannerFile(null); setBannerError(''); }}>Cancel replacement</button>}
+          {!!editing.bannerUrl && !bannerRemoved && <button type="button" className="outline-button" onClick={() => { if (window.confirm('Remove this event banner? It will be removed after you save the event.')) { setBannerRemoved(true); setBannerFile(null); setBannerError(''); } }}>Remove banner</button>}
+          {bannerRemoved && <button type="button" className="outline-button" onClick={() => setBannerRemoved(false)}>Keep current banner</button>}
+        </div>
+        {bannerError && <p role="alert" className="error">{bannerError}</p>}
+        {saving && <div className="event-banner-progress" role="status" aria-live="polite"><progress aria-label={bannerFile ? 'Uploading and optimizing banner' : 'Saving event'} />{bannerFile ? 'Uploading and optimizing banner…' : 'Saving event…'}</div>}
+      </section>
+      <label>Coordinator 1<textarea value={editing.coordinatorIds.join('\n')} onChange={(e) => setEditing({ ...editing, coordinatorIds: e.target.value.split('\n').filter(Boolean) })} /></label>
       <label className="checkbox-label"><input type="checkbox" checked={!!editing.cancelled} onChange={(e) => setEditing({ ...editing, cancelled: e.target.checked })} /> Event cancelled (notify approved registrants)</label>
       {editing.id && <label className="checkbox-label"><input type="checkbox" checked={!!editing.notifyRegistrants} onChange={(e) => setEditing({ ...editing, notifyRegistrants: e.target.checked })} /> Send an important update to approved registrants</label>}
       {editing.id && editing.notifyRegistrants && <label>Attendee update instructions<textarea maxLength={1000} value={editing.criticalUpdateNote || ''} onChange={(e) => setEditing({ ...editing, criticalUpdateNote: e.target.value })} /></label>}
-      <label>Event Artwork<input value={editing.bannerUrl || ''} onChange={(e) => setEditing({ ...editing, bannerUrl: e.target.value })} /></label>
-      <label>Coordinator 1<textarea value={editing.coordinatorIds.join('\n')} onChange={(e) => setEditing({ ...editing, coordinatorIds: e.target.value.split('\n').filter(Boolean) })} /></label>
       <label className="checkbox-label"><input type="checkbox" checked={editing.registrationOpen} onChange={(e) => setEditing({ ...editing, registrationOpen: e.target.checked })} /> Registration Open</label>
       <label className="checkbox-label"><input type="checkbox" checked={editing.published} onChange={(e) => setEditing({ ...editing, published: e.target.checked })} /> Published</label>
-    </div><div className="actions"><button type="button" onClick={() => setEditing(null)}>Cancel</button><button className="button" type="submit">Save Changes</button></div></form></div></div>}
+    </div><div className="actions"><button type="button" disabled={saving} onClick={() => { setEditing(null); setBannerFile(null); setBannerError(''); }}>Cancel</button><button className="button" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save Changes'}</button></div></form></div></div>}
   </Page>;
 }
 

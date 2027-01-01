@@ -51,6 +51,9 @@ temp
 .npm-cache
 apps/api/uploads
 apps/api/uploads/**
+apps/api/data/event-banners/
+apps/api/data/event-banners/**
+.tmp/
 
 # Browser profiles and visual test snapshots kept locally at the repository root
 .chrome-*

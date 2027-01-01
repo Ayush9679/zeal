@@ -22,13 +22,17 @@ export interface StudentCoordinatorContact {
   phoneNumber: string | null;
   contactStatus: 'verified' | 'pending_verification';
 }
+export interface EventArtworkChange {
+  file?: File;
+  remove?: boolean;
+}
 
 export interface PortalService {
   listDepartments(): Promise<Department[]>;
   saveDepartment(department: Department): Promise<Department>;
   listEvents(filters?: EventFilters): Promise<Event[]>;
   getEvent(slug: string): Promise<Event | undefined>;
-  saveEvent(event: Event): Promise<Event>;
+  saveEvent(event: Event, artworkChange?: EventArtworkChange): Promise<Event>;
   deleteEvent(id: string): Promise<void>;
   archiveEvent(id: string): Promise<void>;
   listRegistrations(): Promise<Registration[]>;

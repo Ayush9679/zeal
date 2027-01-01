@@ -1825,6 +1825,76 @@ th {
   margin: 15px 0;
 }
 
+.event-banner-manager {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 12px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: #fffafd;
+}
+
+.event-banner-manager h3,
+.event-banner-manager p {
+  margin: 0;
+}
+
+.event-banner-preview {
+  display: block;
+  width: 100%;
+  max-height: 280px;
+  object-fit: contain;
+  border-radius: 10px;
+  background: #f6f1f6;
+}
+
+.event-banner-empty {
+  display: grid;
+  min-height: 110px;
+  place-items: center;
+  border: 1px dashed #cbb9c8;
+  border-radius: 10px;
+  color: #665b67;
+  background: #faf7fa;
+}
+
+.event-banner-drop {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px dashed #90628a;
+  border-radius: 10px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.event-banner-drop:focus-within {
+  outline: 3px solid #d8bad2;
+  outline-offset: 2px;
+}
+
+.event-banner-drop input[type='file'] {
+  max-width: 100%;
+  margin: 0;
+}
+
+.event-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.event-banner-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.event-banner-progress progress {
+  width: 140px;
+}
+
 .coordinator-row {
   display: flex;
   gap: 10px;

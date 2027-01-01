@@ -17,6 +17,9 @@
     "import:authorized-admin": "tsx scripts/import-authorized-admin.ts",
     "bootstrap:admin": "tsx scripts/bootstrap-admin.ts",
     "export:handover-configuration": "tsx scripts/export-handover-configuration.ts",
+    "export:event-banners": "tsx scripts/export-event-banners.ts",
+    "import:event-banners": "tsx scripts/import-event-banners.ts",
+    "cleanup:event-banners": "tsx scripts/cleanup-orphaned-event-banners.ts",
     "import:student-coordinators": "tsx scripts/import-student-coordinators.ts",
     "payment-proofs:migrate-r2": "tsx scripts/migrate-payment-proofs-to-r2.ts"
   },
@@ -38,10 +41,10 @@
     "pdfkit": "^0.21.0",
     "pg": "^8.0.0",
     "pino-http": "^11.0.0",
+    "sharp": "^0.35.6",
     "zod": "^4.0.0"
   },
   "devDependencies": {
-    "@esbuild/win32-x64": "^0.28.2",
     "@types/connect-pg-simple": "^7.0.0",
     "@types/cors": "^2.8.0",
     "@types/express": "^5.0.0",

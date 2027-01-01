@@ -88,3 +88,9 @@ API database integration tests write fixture rows, so point them only at a dedic
 For a clean-database HTTP smoke check (API health, public catalogue, dropdowns, coordinator directory, `/admin/login`, QR and public assets), create another isolated database and run `node scripts/verify-isolated-runtime.mjs <isolated-database-name>` before running database tests that add fixtures.
 
 Never use `prisma migrate reset`, `db push`, or migration commands against an existing production database without an approved migration plan and verified restore point. Infrastructure and database owners retain administrative control of their deployment.
+
+## Event banner management
+
+Administrators can upload, preview, replace or remove event banners from **Admin → Manage Events**. Select a JPEG, PNG or WebP file (5 MB by default) or drop it into the banner section. The API validates decoded image content, corrects orientation, strips metadata and stores a unique optimized WebP. Saving an event updates its image immediately; no frontend rebuild is needed. Bundled `/assets/...` artwork remains supported.
+
+Banner storage has its own `event-banners/` namespace and settings, separate from private payment proofs. Local development uses `EVENT_BANNER_LOCAL_DIR`; Docker Compose mounts a persistent named volume. Production can use S3 or R2 with the existing API storage credentials. Production local storage requires an absolute persistent-volume path and `EVENT_BANNER_LOCAL_PERSISTENT=true`. See [production deployment](docs/PRODUCTION_DEPLOYMENT.md) for permissions, backup, restore and handover commands.

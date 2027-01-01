@@ -2,7 +2,50 @@
 
 ## Services and prerequisites
 
-Deploy the Vite frontend as a static site, the Express API as a Node service, PostgreSQL as the system of record, and Redis plus a Celery worker/Beat process for email. Use Node 24+, PostgreSQL 17-compatible service, Redis 7, and Python 3.12. The Render Blueprint in `render.yaml` is a reference for the API and worker processes. Configure production frontend origin in `VITE_API_BASE_URL` and the exact frontend origin in API `FRONTEND_URL`.
+Deploy the Vite frontend to Vercel, the Express API to Render's native Node.js runtime, and PostgreSQL to Neon. Store payment proofs and event banners in a private Cloudflare R2 bucket. Email stays disabled and no Redis or email worker is required for this deployment. Keep `REGISTRATION_ENABLED=false` until live deployment verification is complete.
+
+### Vercel frontend project settings
+
+The Vercel project must use the repository root (`.`) as its **Root Directory**. Do not select `apps/web`: the npm workspace lockfile is at the repository root and the build command targets the web workspace. `vercel.json` sets the Vite framework, `npm ci`, `npm run build --workspace @zeal/web`, output directory `apps/web/dist`, and the SPA fallback rewrite.
+
+Set these Vercel Production environment variables and redeploy after changing them:
+
+- `VITE_API_BASE_URL`: the public HTTPS Render API origin, with no trailing slash (for example, `https://zeal-api.example.com`).
+- `VITE_PUBLIC_SITE_URL`: the public HTTPS frontend origin used for generated SEO metadata.
+
+Set the same exact frontend origin in Render's `FRONTEND_URL`. For reliable session-cookie behavior across browsers, use frontend and API custom domains under the same registrable domain (for example, `www.example.com` and `api.example.com`). Keep API credentials and database/storage secrets out of Vercel; only the two `VITE_` values belong in the frontend build environment.
+
+### Render API and Neon/R2 settings
+
+Use the web service in `render.yaml` with the native `node` runtime. From the repository root its build command is `npm ci && npm run db:generate --workspace @zeal/api && npm run build --workspace @zeal/api`; its start command is `npm run start --workspace @zeal/api`. Render supplies `PORT`. The health check is `/api/health`. Migrations are an operator step and are not run by the service build or startup.
+
+Set these Render API environment variables:
+
+- `NODE_ENV=production`
+- `DATABASE_URL`: the Neon PostgreSQL connection URL. Use Neon pooled URL for normal API traffic when available; use the Neon direct URL for the migration command below.
+- `FRONTEND_URL`: exact deployed Vercel frontend origin (HTTPS, no trailing slash).
+- `SESSION_SECRET`: a unique random secret of at least 32 characters (the Blueprint generates one).
+- `REGISTRATION_ENABLED=false` and `EMAIL_ENABLED=false`.
+- `STORAGE_DRIVER=r2` and `EVENT_BANNER_STORAGE_DRIVER=r2`.
+- `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`, and `R2_ENDPOINT` (the endpoint must be the account's HTTPS R2 S3-compatible endpoint).
+- `MAX_UPLOAD_SIZE=5242880` and the `EVENT_BANNER_*` limits shown in `render.yaml` (5 MB input; 1600 px maximum output width).
+
+Use a private R2 bucket and an access key limited to the needed bucket operations. Both data types use the same bucket but distinct prefixes: payment proofs under `payment/` and banners under `event-banners/`. Do not set local filesystem storage for either production driver. No email provider credentials, Redis service, or worker is needed while email is disabled.
+
+After setting `DATABASE_URL` to the Neon **direct** connection URL, run the approved migrations from the repository root:
+
+```sh
+npm ci
+npm run db:generate
+npm run db:validate
+npm run db:migrate:deploy
+```
+
+Then configure `DATABASE_URL` on Render with the Neon runtime URL and deploy the API. Do not enable registration as part of these commands; keep it false until the public frontend/API, database, R2 uploads and retrieval, admin session, payment-proof privacy, and registration-closed behavior pass live checks.
+
+### Cross-platform npm install
+
+The API must not declare a platform-specific esbuild executable directly. The root lockfile keeps esbuild's OS-specific executables as optional dependencies, so `npm ci` selects the Linux binary on Vercel/Render and the Windows binary on Windows. Always run `npm ci` from the repository root, where the workspace lockfile lives.
 
 ## Private handover files
 
@@ -18,8 +61,7 @@ Create a new empty PostgreSQL database and a least-privilege application role. U
 - `SESSION_SECRET`: random value with at least 32 characters.
 - `FRONTEND_URL`: exact deployed HTTPS frontend origin.
 - `NODE_ENV=production`, `REGISTRATION_ENABLED=false`, `EMAIL_ENABLED=false`.
-- `STORAGE_DRIVER=s3` or `r2` and the matching private object-storage credentials.
-- Redis `REDIS_URL` and email sender/provider settings for the worker.
+- `STORAGE_DRIVER=r2`, `EVENT_BANNER_STORAGE_DRIVER=r2`, and the private R2 credentials listed above.
 
 Use the committed npm lockfile:
 
@@ -52,9 +94,9 @@ The exporter runs a read-only transaction and explicitly selects only public con
 
 The latest confirmed source snapshot contains these 24 event slugs: `admad`, `bca-dance`, `business`, `caselet`, `clip-clash`, `coding`, `cook`, `corporate-collage`, `dance-competition`, `deal-quest`, `ecodebate`, `ecofashion`, `face-paint`, `fashion`, `inno-quest`, `nail-art`, `poster`, `pubg`, `quiz-competition`, `raga`, `rangoli`, `robo-race`, `tshirt`, and `turbo-ai-challenge`. The database query returned no archived/cancelled or test-named rows to exclude. A later approved export should replace this list if management changes the catalogue.
 
-## Redis and email
+## Email (when enabled in a later release)
 
-Set `REDIS_URL` for API/worker services. Start the worker and scheduler using `docker compose up -d redis email-worker email-beat` locally, or the matching platform processes in production. Set `EMAIL_ENABLED=false` until sender and provider credentials, delivery and suppression behavior have been checked. SMTP can be selected with `EMAIL_PRIMARY_PROVIDER=smtp`, `SMTP_ENABLED=true`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_USE_TLS`, and `ZEAL_EMAIL_FROM`. Port 465 uses implicit TLS; port 587 uses STARTTLS by default. Brevo, Resend and SES remain supported. Do not put credentials in the repository.
+Email is disabled in the current deployment. The Render Blueprint therefore defines no Redis, worker, or scheduler services. If email is enabled later, deploy those processes separately, set their credentials in the platform secret store, and verify delivery and suppression behavior before setting `EMAIL_ENABLED=true`. SMTP, Brevo, Resend and SES are supported. Do not put credentials in the repository.
 
 ## Payment setup and storage
 
@@ -74,10 +116,38 @@ Keep encrypted backups with defined retention and access control. Record restore
 2. Verify exact configuration against the transferred approved snapshot.
 3. Test `/admin/login`, event editing, registration availability and application status with synthetic records only in staging.
 4. Confirm zero transactional rows before running any synthetic registration test.
-5. Verify Redis, worker and Beat health with email delivery disabled.
+5. Verify email remains disabled and no email worker is running.
 6. Test provider delivery only against a controlled internal mailbox.
 7. Have management verify the payment recipient and then enable registration/email through separate checks.
 
 For database connectivity, check the URL, role privileges, TLS requirements and service firewall. For missing images, check that the Vite public directory is deployed and event `artworkKey` values use `/assets/...`; `assetUrl` maps known legacy PNG names to included WebP assets. For login, check the provisioned email, bcrypt hash compatibility, session secret, exact frontend origin, HTTPS cookie behavior and proxy forwarding.
 
 Infrastructure and database owners retain control of their deployment and administrator lifecycle.
+
+## Dynamic event banner storage
+
+Administrators manage banners in **Admin → Manage Events**. Uploading accepts JPEG, PNG or WebP up to `EVENT_BANNER_MAX_SIZE` (5 MB by default). The API verifies decoded content, applies EXIF orientation, strips metadata, limits decoded pixels/dimensions, and writes optimized WebP no wider than `EVENT_BANNER_MAX_OUTPUT_WIDTH` (1600 px by default) at `EVENT_BANNER_WEBP_QUALITY` (82 by default). Unique references are saved through the existing `Event.artworkKey` field; no migration is required. Existing bundled `/assets/...` paths continue to work.
+
+Set `EVENT_BANNER_STORAGE_DRIVER=local`, `s3` or `r2`. Local development uses `EVENT_BANNER_LOCAL_DIR`; Docker Compose mounts `event_banner_data` at `/app/apps/api/data/event-banners`. For a production filesystem deployment, mount a persistent volume at an absolute path, set `EVENT_BANNER_LOCAL_DIR` to that path, and set `EVENT_BANNER_LOCAL_PERSISTENT=true`. The API refuses production startup for local banners unless both settings are supplied. Container-local ephemeral storage is not a production option.
+
+S3/R2 banner objects use the dedicated `event-banners/` prefix in the bucket selected by the existing AWS/R2 settings. Keep the bucket private. Grant the API role `s3:PutObject`, `s3:GetObject`, and `s3:DeleteObject` only for `event-banners/*`; grant `s3:ListBucket` only with the `event-banners/` prefix condition for orphan cleanup. `HeadObject` uses object read permission. R2 credentials need equivalent object read/write/delete and prefix listing. Do not grant public bucket access. The API serves only keys referenced by published, non-archived events; administrator previews use authenticated requests. Payment screenshots remain in the separate private `payment/` namespace.
+
+`EVENT_BANNER_MAX_SIZE`, `EVENT_BANNER_MAX_OUTPUT_SIZE`, `EVENT_BANNER_MAX_INPUT_DIMENSION`, `EVENT_BANNER_MAX_DECODED_PIXELS`, `EVENT_BANNER_MAX_OUTPUT_WIDTH` and `EVENT_BANNER_WEBP_QUALITY` control processing. Defaults are 5 MB input, 20 MB optimized output, 8000 px input dimension, 40 million decoded pixels, 1600 px output width and quality 82.
+
+### Back up, restore and migrate banners
+
+After setting `DATABASE_URL`, `EXPECTED_DATABASE_NAME` and the configured banner storage driver for the authorized source, run:
+
+```sh
+npm run export:event-banners --workspace @zeal/api
+```
+
+The script writes referenced images and a hash manifest under the ignored `.private/handover/` directory. Transfer that directory through the same private, access-controlled channel as the database handover; it contains event artwork, not credentials or student records. On the target, first apply the approved configuration/seed so `Event.artworkKey` values exist, then configure the target S3/R2 or persistent local store and run:
+
+```sh
+ZEAL_BANNER_PACKAGE_DIR=/secure/path/to/event-banners npm run import:event-banners --workspace @zeal/api
+```
+
+The import verifies file hashes, validates optimized WebP content, preserves storage keys, and skips matching files already present. Use the same export/import procedure to move from local to S3/R2 or between object-storage providers. The database references do not contain machine-specific filesystem paths. Keep an encrypted object-store backup or persistent-volume snapshot alongside database backups. Restore database and object files from the same recovery point.
+
+Abandoned uploads are not referenced by events and are eligible for cleanup after seven days. Run `npm run cleanup:event-banners --workspace @zeal/api` with `EXPECTED_DATABASE_NAME` set; adjust `EVENT_BANNER_ORPHAN_AGE_HOURS` only to a value of at least 24 hours. Cleanup checks database references before deleting and does not touch bundled artwork, shared references or private payment proof objects.

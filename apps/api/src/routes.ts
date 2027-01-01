@@ -14,6 +14,12 @@ import { streamStudentListPdf } from './studentListPdf.js';
 import { registrationsByEvent } from './overviewCounts.js';
 import { registrationExportScope, registrationWorkbook } from './registrationExport.js';
 import { paymentStorage } from './paymentStorage.js';
+import {
+    artworkReferenceForKey,
+    eventBannerStorage,
+    isBundledArtworkReference,
+    storageKeyForArtworkReference,
+} from './eventBannerStorage.js';
 import { DUPLICATE_UTR_MESSAGE, normalizeUtr } from './utr.js';
 import { enqueueStudentEmail, enqueueStudentEmails, registrationStatusNotification, reminderAt, schedulePayload, type StudentEmail } from './emailOutbox.js';
 /* The generated Prisma input unions are intentionally narrowed at runtime by Zod before these route payloads are passed to Prisma. */
@@ -23,7 +29,7 @@ export const eventBaseSchema = z.object({
     category: z.enum(['technical', 'cultural', 'general']), description: z.string(),
     rules: z.array(z.string()), feePaise: z.number().int().nonnegative().nullable(), displayPrice: z.string().trim().max(120).nullable().optional(),
     pricingMode: z.enum(['individual', 'team']), participationType: z.enum(['individual', 'group', 'individual_and_group']), minTeamSize: z.number().int().min(1), maxTeamSize: z.number().int().min(1),
-    eventDate: z.coerce.date().nullable().optional(), startTime: eventTimeSchema, endTime: eventTimeSchema, venue: z.string(), artworkKey: z.string().nullable().optional(), registrationOpen: z.boolean(), published: z.boolean(), cancelled: z.boolean().optional(), coordinatorIds: z.array(z.string()),
+    eventDate: z.coerce.date().nullable().optional(), startTime: eventTimeSchema, endTime: eventTimeSchema, venue: z.string(), artworkKey: z.string().max(300).nullable().optional().refine((value) => value == null || isBundledArtworkReference(value) || storageKeyForArtworkReference(value) !== undefined, 'Choose a bundled artwork path or an uploaded event banner.'), registrationOpen: z.boolean(), published: z.boolean(), cancelled: z.boolean().optional(), coordinatorIds: z.array(z.string()),
 });
 export const eventSchema = eventBaseSchema.extend({
     description: eventBaseSchema.shape.description.default(''),
@@ -56,6 +62,32 @@ const settingsSchema = z.object({ festivalName: z.string().trim().min(2).optiona
         context.addIssue({ code: 'custom', path: ['registrationClosesAt'], message: 'Use valid Asia/Kolkata date and time values, and set closing after opening.' });
 });
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: env.MAX_UPLOAD_SIZE }, fileFilter: (_req, file, callback) => ['image/png', 'image/jpeg', 'image/webp'].includes(file.mimetype) ? callback(null, true) : callback(Object.assign(new Error('Payment proof must be a PNG, JPEG, or WebP image'), { status: 400 })) });
+const eventBannerUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: env.EVENT_BANNER_MAX_SIZE, files: 1, fields: 0, parts: 1 },
+});
+const bannerUploadRateLimit = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 30,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: 'Too many banner uploads. Try again later.' },
+});
+const bannerFilenamePattern = /^[a-f0-9]{32}\.webp$/;
+
+async function requireStoredBanner(artworkKey: string | null | undefined) {
+    const key = storageKeyForArtworkReference(artworkKey);
+    if (!key) return;
+    if ((await eventBannerStorage.size(key)) === undefined)
+        throw Object.assign(new Error('Uploaded event banner is no longer available'), { status: 409 });
+}
+
+async function removeBannerWhenUnused(artworkKey: string | null | undefined) {
+    const key = storageKeyForArtworkReference(artworkKey);
+    if (!key) return;
+    const stillReferenced = await getPrisma().event.count({ where: { artworkKey } });
+    if (stillReferenced === 0) await eventBannerStorage.remove(key);
+}
 function reference() { return `Z20-${randomBytes(9).toString('hex').toUpperCase()}`; }
 function csrf(request: Request, response: Response, next: NextFunction) { if (['GET', 'HEAD', 'OPTIONS'].includes(request.method))
     return next(); const token = request.get('x-csrf-token'); if (!token || token !== request.session.csrfToken)
@@ -115,6 +147,13 @@ export function createApiRouter() {
         }
     });
     router.get('/payment-proof-policy', (_request, response) => response.json({ maxBytes: env.MAX_UPLOAD_SIZE, acceptedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'] }));
+    router.get('/event-banner-policy', (_request, response) => response.json({
+        maxBytes: env.EVENT_BANNER_MAX_SIZE,
+        acceptedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
+        maxInputDimension: env.EVENT_BANNER_MAX_INPUT_DIMENSION,
+        maxOutputWidth: env.EVENT_BANNER_MAX_OUTPUT_WIDTH,
+        webpQuality: env.EVENT_BANNER_WEBP_QUALITY,
+    }));
     router.get('/public/student-coordinators', async (_request, response, next) => { try {
         const records = await getPrisma().eventStudentCoordinator.findMany({
             where: { event: { published: true, archived: false } },
@@ -290,7 +329,66 @@ export function createApiRouter() {
     catch (error) {
         return next(error);
     } });
+    router.get('/event-banners/:filename', async (request, response, next) => {
+        try {
+            const filename = String(request.params.filename);
+            if (!bannerFilenamePattern.test(filename)) return response.sendStatus(404);
+            const artworkKey = artworkReferenceForKey(`event-banners/${filename}`);
+            const db = getPrisma();
+            let event = await db.event.findFirst({
+                where: { artworkKey, published: true, archived: false, cancelled: false },
+                select: { id: true },
+            });
+            let adminOnly = false;
+            if (!event && request.session.userId) {
+                const user = await db.user.findUnique({
+                    where: { id: request.session.userId },
+                    select: { role: true, disabled: true },
+                });
+                if (user?.role === UserRole.ADMIN && !user.disabled) {
+                    event = await db.event.findFirst({ where: { artworkKey }, select: { id: true } });
+                    adminOnly = Boolean(event);
+                }
+            }
+            if (!event) return response.sendStatus(404);
+            const key = storageKeyForArtworkReference(artworkKey)!;
+            const bytes = await eventBannerStorage.read(key);
+            response.setHeader('Content-Type', 'image/webp');
+            response.setHeader('Content-Length', String(bytes.length));
+            response.setHeader('X-Content-Type-Options', 'nosniff');
+            response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+            response.setHeader(
+                'Cache-Control',
+                adminOnly ? 'private, no-store' : 'public, max-age=31536000, immutable',
+            );
+            return response.send(bytes);
+        } catch (error) {
+            return next(error);
+        }
+    });
     router.use(requireAuth, csrf);
+    router.post('/admin/event-banners', requireRole(UserRole.ADMIN), bannerUploadRateLimit, eventBannerUpload.single('banner'), async (request, response, next) => {
+        try {
+            if (!request.file) return response.status(400).json({ error: 'Choose a banner image to upload' });
+            const stored = await eventBannerStorage.upload(request.file.buffer);
+            return response.status(201).json({ artworkKey: stored.artworkKey, bytes: stored.bytes });
+        } catch (error) {
+            return next(error);
+        }
+    });
+    router.delete('/admin/event-banners/:filename', requireRole(UserRole.ADMIN), async (request, response, next) => {
+        try {
+            const filename = String(request.params.filename);
+            if (!bannerFilenamePattern.test(filename)) return response.sendStatus(404);
+            const artworkKey = artworkReferenceForKey(`event-banners/${filename}`);
+            if (await getPrisma().event.count({ where: { artworkKey } }))
+                return response.status(409).json({ error: 'Banner is still used by an event' });
+            await eventBannerStorage.remove(`event-banners/${filename}`);
+            return response.sendStatus(204);
+        } catch (error) {
+            return next(error);
+        }
+    });
     router.get('/admin/events', requireRole(UserRole.ADMIN, UserRole.HOD, UserRole.OPERATOR), async (req, res) => {
         const ids = await getPrisma().userDepartmentAssignment.findMany({ where: { userId: req.user!.id } });
         res.json(await getPrisma().event.findMany({ where: req.user!.role === 'ADMIN' ? {} : { departmentId: { in: ids.map(a => a.departmentId) } }, include: { department: true, coordinators: { include: { coordinator: true } } } }));
@@ -477,6 +575,7 @@ export function createApiRouter() {
     });
     router.post('/events', requireRole(UserRole.ADMIN), async (request, response) => {
         const { coordinatorIds, ...data } = eventSchema.parse(request.body);
+        await requireStoredBanner(data.artworkKey);
         const event = await getPrisma().event.create({ data: { ...data, slug: data.name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), coordinators: { create: coordinatorIds.map(name => ({ coordinator: { create: { name } } })) } }, include: { coordinators: { include: { coordinator: true } } } });
         response.status(201).json(event);
     });
@@ -497,13 +596,16 @@ export function createApiRouter() {
                     coordinatorIds: coordinatorIds ?? before.coordinators.map(({ coordinator }) => coordinator.name),
                 });
                 if (!complete.success) return { kind: 'invalid' as const, error: complete.error.issues.map((issue) => `${issue.path.join('.') || 'Event'}: ${issue.message}`).join('; ') };
+                if (data.artworkKey !== undefined && data.artworkKey !== before.artworkKey) {
+                    await requireStoredBanner(data.artworkKey);
+                }
                 const scheduleFields: Array<keyof typeof data> = ['eventDate', 'startTime', 'endTime', 'venue', 'cancelled'];
                 const changedFields = scheduleFields.filter((field) => field in data && JSON.stringify(data[field] ?? null) !== JSON.stringify(before[field] ?? null));
                 const meaningful = changedFields.length > 0 || notifyRegistrants === true;
                 const version = before.scheduleVersion + (meaningful ? 1 : 0);
                 const after = await tx.event.update({ where: { id: before.id }, data: { ...data, ...(meaningful ? { scheduleVersion: version } : {}), ...(coordinatorIds ? { coordinators: { deleteMany: {}, create: coordinatorIds.map((name) => ({ coordinator: { create: { name } } })) } } : {}) }, include: { coordinators: { include: { coordinator: true } } } });
                 if (!meaningful)
-                    return { kind: 'saved' as const, event: after };
+                    return { kind: 'saved' as const, event: after, previousArtworkKey: before.artworkKey };
                 const changeType = after.cancelled ? 'cancelled' : changedFields.some((field) => field === 'eventDate' || field === 'startTime' || field === 'endTime') ? 'rescheduled' : 'important_update';
                 await tx.eventScheduleChange.create({ data: { eventId: before.id, version, changeType, previous: schedulePayload(before), current: schedulePayload(after), note: criticalUpdateNote || null } });
                 await tx.outboxEmail.updateMany({ where: { eventId: before.id, kind: 'event_reminder', scheduleVersion: before.scheduleVersion, status: { in: ['PENDING', 'RETRY_WAIT', 'PROCESSING'] } }, data: { status: 'SUPPRESSED', lastError: 'Event schedule changed before this reminder was sent' } });
@@ -519,10 +621,17 @@ export function createApiRouter() {
                     }
                 }
                 await enqueueStudentEmails(tx, notifications);
-                return { kind: 'saved' as const, event: after };
+                return { kind: 'saved' as const, event: after, previousArtworkKey: before.artworkKey };
             });
             if (result.kind === 'not_found') return response.status(404).json({ error: 'Event not found' });
             if (result.kind === 'invalid') return response.status(400).json({ error: result.error });
+            if (result.previousArtworkKey !== result.event.artworkKey) {
+                try {
+                    await removeBannerWhenUnused(result.previousArtworkKey);
+                } catch (cleanupError) {
+                    console.error('Unable to remove an unused previous event banner', cleanupError);
+                }
+            }
             return response.json(result.event);
         }
         catch (error) {
@@ -531,10 +640,18 @@ export function createApiRouter() {
     });
     router.delete('/events/:id', requireRole(UserRole.ADMIN), async (request, response, next) => { try {
         const db = getPrisma();
-        const count = await db.registration.count({ where: { eventId: String(request.params.id) } });
+        const id = String(request.params.id);
+        const before = await db.event.findUnique({ where: { id }, select: { artworkKey: true } });
+        if (!before) return response.sendStatus(404);
+        const count = await db.registration.count({ where: { eventId: id } });
         if (count)
             return response.status(409).json({ error: 'Events with registration history must be archived' });
-        await db.event.delete({ where: { id: String(request.params.id) } });
+        await db.event.delete({ where: { id } });
+        try {
+            await removeBannerWhenUnused(before.artworkKey);
+        } catch (cleanupError) {
+            console.error('Unable to remove an unused event banner after event deletion', cleanupError);
+        }
         return response.status(204).end();
     }
     catch (error) {

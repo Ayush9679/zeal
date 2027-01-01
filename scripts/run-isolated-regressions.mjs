@@ -1,8 +1,9 @@
 import dotenv from 'dotenv';
 import { spawnSync } from 'node:child_process';
-import { resolve } from 'node:path';
+import { resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { URL } from 'node:url';
+import { rm } from 'node:fs/promises';
 
 const root = resolve(fileURLToPath(new URL('../', import.meta.url)));
 dotenv.config({ path: resolve(root, 'apps/api/.env'), quiet: true });
@@ -20,7 +21,15 @@ if (
 }
 const testUrl = new URL(source);
 testUrl.pathname = `/${isolatedName}`;
-const env = { ...process.env, DATABASE_URL: testUrl.toString() };
+const storageRoot = resolve(root, '.tmp', isolatedName, 'event-banners');
+const tempRoot = resolve(root, '.tmp') + sep;
+if (!storageRoot.startsWith(tempRoot)) throw new Error('Refusing to prepare an unsafe isolated storage path.');
+const env = {
+  ...process.env,
+  DATABASE_URL: testUrl.toString(),
+  EVENT_BANNER_STORAGE_DRIVER: 'local',
+  EVENT_BANNER_LOCAL_DIR: storageRoot,
+};
 const runner = resolve(root, 'node_modules/vitest/vitest.mjs');
 const result = spawnSync(
   process.execPath,
@@ -29,4 +38,5 @@ const result = spawnSync(
 );
 if (result.stdout) process.stdout.write(result.stdout);
 if (result.stderr) process.stderr.write(result.stderr);
+await rm(storageRoot, { recursive: true, force: true });
 process.exit(result.status ?? 1);

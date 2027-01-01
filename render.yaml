@@ -21,137 +21,32 @@
       - key: REGISTRATION_ENABLED
         value: "false"
       - key: STORAGE_DRIVER
-        value: s3
-      - key: AWS_REGION
+        value: r2
+      - key: EVENT_BANNER_STORAGE_DRIVER
+        value: r2
+      - key: EVENT_BANNER_MAX_SIZE
+        value: "5242880"
+      - key: EVENT_BANNER_MAX_OUTPUT_SIZE
+        value: "20971520"
+      - key: EVENT_BANNER_MAX_INPUT_DIMENSION
+        value: "8000"
+      - key: EVENT_BANNER_MAX_DECODED_PIXELS
+        value: "40000000"
+      - key: EVENT_BANNER_MAX_OUTPUT_WIDTH
+        value: "1600"
+      - key: EVENT_BANNER_WEBP_QUALITY
+        value: "82"
+      - key: R2_ACCOUNT_ID
         sync: false
-      - key: AWS_ACCESS_KEY_ID
+      - key: R2_ACCESS_KEY_ID
         sync: false
-      - key: AWS_SECRET_ACCESS_KEY
+      - key: R2_SECRET_ACCESS_KEY
         sync: false
-      - key: AWS_S3_BUCKET
+      - key: R2_BUCKET_NAME
+        sync: false
+      - key: R2_ENDPOINT
         sync: false
       - key: MAX_UPLOAD_SIZE
         value: 5242880
       - key: EMAIL_ENABLED
         value: "false"
-      - key: EMAIL_PRIMARY_PROVIDER
-        value: brevo
-      - key: EMAIL_SECONDARY_PROVIDER
-        value: resend
-      - key: EMAIL_TERTIARY_PROVIDER
-        value: ses
-      - key: SMTP_ENABLED
-        value: "false"
-      - key: SMTP_HOST
-        sync: false
-      - key: SMTP_PORT
-        value: "587"
-      - key: SMTP_USER
-        sync: false
-      - key: SMTP_PASSWORD
-        sync: false
-      - key: SMTP_USE_TLS
-        value: "true"
-      - key: SMTP_TIMEOUT_SECONDS
-        value: "20"
-      - key: BREVO_ENABLED
-        value: "true"
-      - key: BREVO_API_KEY
-        sync: false
-      - key: RESEND_ENABLED
-        value: "false"
-      - key: RESEND_API_KEY
-        sync: false
-      - key: SES_ENABLED
-        value: "false"
-      - key: ZEAL_EMAIL_FROM
-        sync: false
-      - key: ZEAL_REPLY_TO
-        sync: false
-      - key: APP_PUBLIC_URL
-        sync: false
-      - key: EMAIL_WEBHOOK_SECRET
-        generateValue: true
-
-  - type: redis
-    name: zeal-email-redis
-    plan: starter
-    ipAllowList: []
-    maxmemoryPolicy: noeviction
-
-  - type: worker
-    name: zeal-email-worker
-    runtime: docker
-    plan: starter
-    dockerContext: .
-    dockerfilePath: apps/email-worker/Dockerfile
-    dockerCommand: celery -A celery_app:app worker --loglevel=INFO --concurrency=4
-    autoDeployTrigger: "off"
-    envVars: &email-worker-vars
-      - key: DATABASE_URL
-        sync: false
-      - key: REDIS_URL
-        fromService:
-          type: redis
-          name: zeal-email-redis
-          property: connectionString
-      - key: EMAIL_ENABLED
-        value: "false"
-      - key: EMAIL_PRIMARY_PROVIDER
-        value: brevo
-      - key: EMAIL_SECONDARY_PROVIDER
-        value: resend
-      - key: EMAIL_TERTIARY_PROVIDER
-        value: ses
-      - key: SMTP_ENABLED
-        value: "false"
-      - key: SMTP_HOST
-        sync: false
-      - key: SMTP_PORT
-        value: "587"
-      - key: SMTP_USER
-        sync: false
-      - key: SMTP_PASSWORD
-        sync: false
-      - key: SMTP_USE_TLS
-        value: "true"
-      - key: SMTP_TIMEOUT_SECONDS
-        value: "20"
-      - key: EMAIL_RATE_LIMIT
-        value: 60/m
-      - key: EMAIL_WORKER_CONCURRENCY
-        value: "4"
-      - key: EMAIL_DLQ_COOLDOWN_SECONDS
-        value: "3600"
-      - key: BREVO_ENABLED
-        value: "true"
-      - key: BREVO_API_KEY
-        sync: false
-      - key: RESEND_ENABLED
-        value: "false"
-      - key: RESEND_API_KEY
-        sync: false
-      - key: SES_ENABLED
-        value: "false"
-      - key: AWS_REGION
-        sync: false
-      - key: AWS_ACCESS_KEY_ID
-        sync: false
-      - key: AWS_SECRET_ACCESS_KEY
-        sync: false
-      - key: ZEAL_EMAIL_FROM
-        sync: false
-      - key: ZEAL_REPLY_TO
-        sync: false
-      - key: APP_PUBLIC_URL
-        sync: false
-
-  - type: worker
-    name: zeal-email-beat
-    runtime: docker
-    plan: starter
-    dockerContext: .
-    dockerfilePath: apps/email-worker/Dockerfile
-    dockerCommand: celery -A celery_app:app beat --loglevel=INFO --schedule=/tmp/celerybeat-schedule
-    autoDeployTrigger: "off"
-    envVars: *email-worker-vars

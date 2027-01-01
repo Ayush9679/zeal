@@ -21,7 +21,29 @@ export function createApiPortalService(): PortalService {
     async saveDepartment(department) { return apiRequest<Department>(department.id ? `/api/departments/${department.id}` : '/api/departments', { method: department.id ? 'PATCH' : 'POST', body: JSON.stringify(department) }); },
     async listEvents(filters: EventFilters = {}) { const params = new URLSearchParams(); if (filters.search) params.set('search', filters.search); if (filters.departmentId) params.set('departmentId', filters.departmentId); if (filters.category) params.set('category', filters.category); const rows = await apiRequest<ApiEvent[]>(`${hasSession() ? '/api/admin/events' : '/api/events'}?${params}`); return rows.map(mapEvent); },
     async getEvent(slug) { try { return mapEvent(await apiRequest<ApiEvent>(`/api/events/${slug}`)); } catch { return undefined; } },
-    async saveEvent(event) { const feePaise = event.fee == null ? null : Math.round(event.fee * 100); const row = await apiRequest<ApiEvent>(event.id ? `/api/events/${event.id}` : '/api/events', { method: event.id ? 'PATCH' : 'POST', body: JSON.stringify({ ...event, artworkKey: event.bannerUrl ?? null, displayPrice: event.displayPrice?.trim() || null, feePaise, eventDate: event.date || null }) }); return mapEvent(row); },
+    async saveEvent(event, artworkChange) {
+      let artworkKey = event.bannerUrl ?? null;
+      let uploadedArtworkKey: string | undefined;
+      if (artworkChange?.remove) artworkKey = null;
+      else if (artworkChange?.file) {
+        const form = new FormData();
+        form.append('banner', artworkChange.file);
+        const uploaded = await apiRequest<{ artworkKey: string }>('/api/admin/event-banners', { method: 'POST', body: form });
+        artworkKey = uploaded.artworkKey;
+        uploadedArtworkKey = uploaded.artworkKey;
+      }
+      const feePaise = event.fee == null ? null : Math.round(event.fee * 100);
+      try {
+        const row = await apiRequest<ApiEvent>(event.id ? `/api/events/${event.id}` : '/api/events', { method: event.id ? 'PATCH' : 'POST', body: JSON.stringify({ ...event, artworkKey, displayPrice: event.displayPrice?.trim() || null, feePaise, eventDate: event.date || null }) });
+        return mapEvent(row);
+      } catch (error) {
+        if (uploadedArtworkKey) {
+          const filename = uploadedArtworkKey.split('/').at(-1);
+          if (filename) await apiRequest(`/api/admin/event-banners/${encodeURIComponent(filename)}`, { method: 'DELETE' }).catch(() => undefined);
+        }
+        throw error;
+      }
+    },
     async deleteEvent(id) { await apiRequest(`/api/events/${id}`, { method: 'DELETE' }); },
     async archiveEvent(id) { await apiRequest(`/api/events/${id}/archive`, { method: 'POST', body: '{}' }); },
     async listRegistrations() { return (await apiRequest<ApiRegistration[]>('/api/registrations')).map(mapRegistration); },

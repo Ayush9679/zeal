@@ -1,4 +1,5 @@
 import dotenv from 'dotenv';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 
@@ -24,6 +25,17 @@ const schema = z
     STORAGE_DRIVER: z.enum(['local', 's3', 'r2']).default('local'),
     UPLOAD_DIR: z.string().default('./uploads'),
     MAX_UPLOAD_SIZE: z.coerce.number().int().positive().default(5242880),
+    EVENT_BANNER_STORAGE_DRIVER: z.enum(['local', 's3', 'r2']).default('local'),
+    EVENT_BANNER_LOCAL_DIR: z.string().min(1).default('./data/event-banners'),
+    EVENT_BANNER_LOCAL_PERSISTENT: z
+      .preprocess((value) => value === true || value === 'true', z.boolean())
+      .default(false),
+    EVENT_BANNER_MAX_SIZE: z.coerce.number().int().positive().default(5242880),
+    EVENT_BANNER_MAX_OUTPUT_SIZE: z.coerce.number().int().positive().max(50_000_000).default(20_971_520),
+    EVENT_BANNER_MAX_INPUT_DIMENSION: z.coerce.number().int().positive().max(20000).default(8000),
+    EVENT_BANNER_MAX_DECODED_PIXELS: z.coerce.number().int().positive().max(100_000_000).default(40_000_000),
+    EVENT_BANNER_MAX_OUTPUT_WIDTH: z.coerce.number().int().positive().max(4096).default(1600),
+    EVENT_BANNER_WEBP_QUALITY: z.coerce.number().int().min(1).max(100).default(82),
     AWS_REGION: z.string().optional(),
     AWS_S3_BUCKET: z.string().optional(),
     R2_ACCOUNT_ID: z.string().optional(),
@@ -119,6 +131,25 @@ const schema = z
           'AWS_REGION and AWS_S3_BUCKET are required when STORAGE_DRIVER=s3',
         path: ['AWS_S3_BUCKET'],
       });
+    if (
+      config.EVENT_BANNER_STORAGE_DRIVER === 's3' &&
+      (!config.AWS_REGION || !config.AWS_S3_BUCKET)
+    )
+      context.addIssue({
+        code: 'custom',
+        message: 'AWS_REGION and AWS_S3_BUCKET are required for event banner S3 storage',
+        path: ['AWS_S3_BUCKET'],
+      });
+    if (
+      config.EVENT_BANNER_STORAGE_DRIVER === 'local' &&
+      config.NODE_ENV === 'production' &&
+      (!config.EVENT_BANNER_LOCAL_PERSISTENT || !path.isAbsolute(config.EVENT_BANNER_LOCAL_DIR))
+    )
+      context.addIssue({
+        code: 'custom',
+        message: 'Production local event banners require an absolute persistent-volume path and EVENT_BANNER_LOCAL_PERSISTENT=true',
+        path: ['EVENT_BANNER_LOCAL_DIR'],
+      });
     if (config.EMAIL_ENABLED && !config.ZEAL_EMAIL_FROM)
       context.addIssue({
         code: 'custom',
@@ -148,7 +179,7 @@ const schema = z
         path: ['SMTP_HOST'],
       });
     if (
-      config.STORAGE_DRIVER === 'r2' &&
+      (config.STORAGE_DRIVER === 'r2' || config.EVENT_BANNER_STORAGE_DRIVER === 'r2') &&
       (!config.R2_ACCOUNT_ID ||
         !config.R2_ACCESS_KEY_ID ||
         !config.R2_SECRET_ACCESS_KEY ||

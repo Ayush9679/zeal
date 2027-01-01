@@ -541,6 +541,45 @@ describe('application', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Department' }), { target: { value: 'bca' } });
     expect(screen.getByRole('heading', { name: 'INNO Quest' })).toBeInTheDocument();
   }, 15000);
+  it('previews, cancels and confirms banner changes in the event editor without saving early', async () => {
+    const originalCreate = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+    const originalRevoke = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:banner-preview') });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const saveEvent = vi.spyOn(service, 'saveEvent');
+    try {
+      window.history.pushState({}, '', '/admin/login');
+      render(<App />);
+      await settleRoute();
+      fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), { target: { value: 'admin@example.test' } });
+      fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'demopass' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Login' }));
+      fireEvent.click(await screen.findByRole('link', { name: 'Manage Events' }));
+      const row = (await screen.findByText('INNO Quest')).closest('tr')!;
+      fireEvent.click(within(row).getByRole('button', { name: 'Edit' }));
+      const dialog = screen.getByRole('dialog', { name: 'Edit event' });
+      const fileInput = within(dialog).getByLabelText('Choose event banner') as HTMLInputElement;
+      const replacement = new File(['image fixture'], 'new-banner.png', { type: 'image/png' });
+      fireEvent.change(fileInput, { target: { files: [replacement] } });
+      expect(await within(dialog).findByAltText('INNO Quest banner preview')).toHaveAttribute('src', 'blob:banner-preview');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel replacement' }));
+      expect(await within(dialog).findByAltText('INNO Quest banner preview')).toHaveAttribute('src', '/assets/inno-quest.webp');
+      fireEvent.change(fileInput, { target: { files: [replacement] } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Remove banner' }));
+      expect(confirm).toHaveBeenCalled();
+      expect(within(dialog).getByText('Banner will be removed when you save.')).toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Keep current banner' }));
+      expect(await within(dialog).findByAltText('INNO Quest banner preview')).toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      expect(saveEvent).not.toHaveBeenCalled();
+    } finally {
+      if (originalCreate) Object.defineProperty(URL, 'createObjectURL', originalCreate);
+      else delete (URL as Partial<typeof URL>).createObjectURL;
+      if (originalRevoke) Object.defineProperty(URL, 'revokeObjectURL', originalRevoke);
+      else delete (URL as Partial<typeof URL>).revokeObjectURL;
+    }
+  }, 15000);
   it('keeps the department event selection in the URL', async () => {
     window.history.pushState({}, '', '/admin/login');
     render(<App />);

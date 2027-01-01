@@ -26,6 +26,12 @@ If the protected administrator package cannot be transferred, an authorized admi
 
 Use `STORAGE_DRIVER=s3` with `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_S3_BUCKET`, or `STORAGE_DRIVER=r2` with `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`, and HTTPS `R2_ENDPOINT`. Keep buckets private. New payment proof uploads require persistent storage; do not use an ephemeral server filesystem in production. Authorized staff retrieve proofs through `/api/payment-proofs/:id`.
 
+## Dynamic event banners
+
+The admin event editor uploads JPEG, PNG or WebP images through `POST /api/admin/event-banners` (administrator session plus CSRF token required). Images are decoded with Sharp, oriented, stripped of metadata and optimized to WebP; `EVENT_BANNER_MAX_SIZE`, `EVENT_BANNER_MAX_OUTPUT_SIZE`, `EVENT_BANNER_MAX_INPUT_DIMENSION`, `EVENT_BANNER_MAX_DECODED_PIXELS`, `EVENT_BANNER_MAX_OUTPUT_WIDTH` and `EVENT_BANNER_WEBP_QUALITY` configure limits. The API returns an opaque `artworkKey`; existing event create/update endpoints persist that reference. `DELETE /api/admin/event-banners/:filename` only removes unreferenced upload objects, and public delivery uses `GET /api/event-banners/:filename` for published events. Payment proof objects never use this public path.
+
+`EVENT_BANNER_STORAGE_DRIVER` selects `local`, `s3` or `r2`. S3/R2 uses the existing storage credentials and the `event-banners/` prefix in the configured bucket. Local storage uses `EVENT_BANNER_LOCAL_DIR`; production requires an absolute mounted path and `EVENT_BANNER_LOCAL_PERSISTENT=true`. See `docs/PRODUCTION_DEPLOYMENT.md` for bucket permissions and private handover procedures.
+
 ## API and browser security
 
 The local API default is port 8001 and the Vite frontend is port 5173. Set `FRONTEND_URL` to the exact HTTPS frontend origin in production. Production sessions use secure, HTTP-only cookies with `SameSite=None`, CORS credentials are restricted to the configured frontend origin, and authenticated mutations require the session CSRF token. Configure the managed reverse proxy to preserve HTTPS forwarding headers.

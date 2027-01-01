@@ -43,6 +43,8 @@ backups/
 
 # Runtime uploads and payment screenshots
 uploads/
+apps/api/data/event-banners/
+.tmp/
 screenshots/
 
 # Generated Prisma client

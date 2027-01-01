@@ -96,7 +96,7 @@ export function createApp() {
             .join('; ')
         : error instanceof multer.MulterError &&
             error.code === 'LIMIT_FILE_SIZE'
-          ? 'Payment proof exceeds the upload size limit'
+          ? 'Uploaded file exceeds the configured size limit'
           : error?.message;
     response
       .status(status >= 400 && status < 500 ? status : 500)

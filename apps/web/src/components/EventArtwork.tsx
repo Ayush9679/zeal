@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Music2, Sparkles, Trophy } from 'lucide-react';
 import type { Event } from '../types/portal';
 import { assetUrl } from '../lib/assetUrl';
+import { apiBaseUrl } from '../lib/api';
 
 export function EventArtwork({
   event,
@@ -17,10 +18,14 @@ export function EventArtwork({
       : event.category === 'technical'
         ? Sparkles
         : Trophy;
+  const resolvedUrl = assetUrl(event.bannerUrl);
+  const imageUrl = resolvedUrl.startsWith('/api/event-banners/')
+    ? `${apiBaseUrl}${resolvedUrl}`
+    : resolvedUrl;
   return event.bannerUrl && !failed ? (
     <img
       className={`event-art ${className}`}
-      src={assetUrl(event.bannerUrl)}
+      src={imageUrl}
       alt={`${event.name} artwork`}
       loading="lazy"
       decoding="async"
