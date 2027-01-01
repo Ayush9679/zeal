@@ -1,22 +1,128 @@
 services:
-  db:
-    image: postgres:17-alpine
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-zeal}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local_development_only}
-      POSTGRES_DB: ${POSTGRES_DB:-zeal}
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
     ports:
-      - '${POSTGRES_PORT:-5433}:5432'
+      - '${API_HOST_PORT:-8001}:8001'
+    environment:
+      NODE_ENV: development
+      PORT: 8001
+      DATABASE_URL: ${DATABASE_URL_DOCKER:?Set DATABASE_URL_DOCKER to the existing Windows PostgreSQL URL using host.docker.internal}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
+      SESSION_SECRET: ${SESSION_SECRET:-development-only-session-secret-change-me-32}
+      REGISTRATION_ENABLED: ${REGISTRATION_ENABLED:-true}
+      STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+      UPLOAD_DIR: /app/apps/api/uploads
+      EMAIL_ENABLED: ${EMAIL_ENABLED:-false}
+      EMAIL_PRIMARY_PROVIDER: ${EMAIL_PRIMARY_PROVIDER:-brevo}
+      EMAIL_SECONDARY_PROVIDER: ${EMAIL_SECONDARY_PROVIDER:-resend}
+      EMAIL_TERTIARY_PROVIDER: ${EMAIL_TERTIARY_PROVIDER:-ses}
+      SMTP_ENABLED: ${SMTP_ENABLED:-false}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
+      SMTP_TIMEOUT_SECONDS: ${SMTP_TIMEOUT_SECONDS:-20}
+      BREVO_ENABLED: ${BREVO_ENABLED:-true}
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
+      RESEND_ENABLED: ${RESEND_ENABLED:-true}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      SES_ENABLED: ${SES_ENABLED:-false}
+      AWS_REGION: ${AWS_REGION:-ap-south-1}
+      ZEAL_EMAIL_FROM: ${ZEAL_EMAIL_FROM:-ZEAL <no-reply@example.test>}
+      ZEAL_REPLY_TO: ${ZEAL_REPLY_TO:-}
+      EMAIL_WEBHOOK_SECRET: ${EMAIL_WEBHOOK_SECRET:-}
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:5173}
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  redis:
+    image: redis:7-alpine
+    command: ['redis-server', '--appendonly', 'yes', '--save', '60', '1000']
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  email-worker:
+    build:
+      context: .
+      dockerfile: apps/email-worker/Dockerfile
+    command:
+      [
+        'celery',
+        '-A',
+        'celery_app:app',
+        'worker',
+        '--loglevel=INFO',
+        '--concurrency=${EMAIL_WORKER_CONCURRENCY:-4}',
+      ]
+    environment: &email-worker-env
+      DATABASE_URL: ${DATABASE_URL_DOCKER:?Set DATABASE_URL_DOCKER to the existing Windows PostgreSQL URL using host.docker.internal}
+      REDIS_URL: redis://redis:6379/0
+      EMAIL_ENABLED: ${EMAIL_ENABLED:-false}
+      EMAIL_PRIMARY_PROVIDER: ${EMAIL_PRIMARY_PROVIDER:-brevo}
+      EMAIL_SECONDARY_PROVIDER: ${EMAIL_SECONDARY_PROVIDER:-resend}
+      EMAIL_TERTIARY_PROVIDER: ${EMAIL_TERTIARY_PROVIDER:-ses}
+      SMTP_ENABLED: ${SMTP_ENABLED:-false}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
+      SMTP_TIMEOUT_SECONDS: ${SMTP_TIMEOUT_SECONDS:-20}
+      EMAIL_RATE_LIMIT: ${EMAIL_RATE_LIMIT:-60/m}
+      EMAIL_CIRCUIT_FAILURES: ${EMAIL_CIRCUIT_FAILURES:-5}
+      EMAIL_CIRCUIT_SECONDS: ${EMAIL_CIRCUIT_SECONDS:-300}
+      EMAIL_DLQ_COOLDOWN_SECONDS: ${EMAIL_DLQ_COOLDOWN_SECONDS:-3600}
+      BREVO_ENABLED: ${BREVO_ENABLED:-true}
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
+      RESEND_ENABLED: ${RESEND_ENABLED:-true}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      SES_ENABLED: ${SES_ENABLED:-false}
+      AWS_REGION: ${AWS_REGION:-ap-south-1}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      ZEAL_EMAIL_FROM: ${ZEAL_EMAIL_FROM:-ZEAL <no-reply@example.test>}
+      ZEAL_REPLY_TO: ${ZEAL_REPLY_TO:-}
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:5173}
+    depends_on:
+      redis:
+        condition: service_healthy
     healthcheck:
       test:
         [
           'CMD-SHELL',
-          'pg_isready -U ${POSTGRES_USER:-zeal} -d ${POSTGRES_DB:-zeal}',
+          'celery -A celery_app:app inspect ping --timeout=3 | grep -q pong',
         ]
-      interval: 5s
-      timeout: 5s
-      retries: 10
+      interval: 30s
+      timeout: 8s
+      retries: 3
+
+  email-beat:
+    build:
+      context: .
+      dockerfile: apps/email-worker/Dockerfile
+    command:
+      [
+        'celery',
+        '-A',
+        'celery_app:app',
+        'beat',
+        '--loglevel=INFO',
+        '--schedule=/tmp/celerybeat-schedule',
+      ]
+    environment: *email-worker-env
+    depends_on:
+      redis:
+        condition: service_healthy
+
 volumes:
-  postgres_data:
+  redis_data:

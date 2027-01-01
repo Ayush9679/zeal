@@ -14,12 +14,22 @@ export interface EventFilters {
   departmentId?: string;
   category?: EventCategory;
 }
+export interface StudentCoordinatorContact {
+  departmentName: string;
+  eventName: string;
+  uniqueName: string;
+  coordinatorName: string;
+  phoneNumber: string | null;
+  contactStatus: 'verified' | 'pending_verification';
+}
 
 export interface PortalService {
   listDepartments(): Promise<Department[]>;
+  saveDepartment(department: Department): Promise<Department>;
   listEvents(filters?: EventFilters): Promise<Event[]>;
   getEvent(slug: string): Promise<Event | undefined>;
   saveEvent(event: Event): Promise<Event>;
+  deleteEvent(id: string): Promise<void>;
   archiveEvent(id: string): Promise<void>;
   listRegistrations(): Promise<Registration[]>;
   submitRegistration(
@@ -27,7 +37,7 @@ export interface PortalService {
     student: StudentDetails,
     payment: PaymentDetails,
   ): Promise<Registration>;
-  getRegistration(reference: string): Promise<Registration | undefined>;
+  getRegistration(reference: string, email?: string): Promise<Registration | undefined>;
   listPaymentReviews(): Promise<PaymentReview[]>;
   reviewPayment(
     reference: string,
@@ -35,5 +45,6 @@ export interface PortalService {
     reason?: string,
   ): Promise<Registration>;
   getSettings(): Promise<PortalSettings>;
+  listStudentCoordinators(): Promise<StudentCoordinatorContact[]>;
   updateSettings(settings: PortalSettings): Promise<PortalSettings>;
 }

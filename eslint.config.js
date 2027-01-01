@@ -8,13 +8,26 @@ export default [
       '**/node_modules/**',
       '**/src/generated/**',
       '**/coverage/**',
+      '.demo-logs/**',
+      '.private/**',
+      '.chrome-*/**',
+      '.local-public-export/**',
+      '.npm-cache/**',
+      '.pytest_cache/**',
     ],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
     files: ['**/*.{ts,tsx,js,mjs}'],
-    languageOptions: { globals: { process: 'readonly', console: 'readonly' } },
+    languageOptions: {
+      globals: {
+        process: 'readonly',
+        console: 'readonly',
+        fetch: 'readonly',
+        setTimeout: 'readonly',
+      },
+    },
   },
   {
     files: ['apps/api/src/app.ts'],

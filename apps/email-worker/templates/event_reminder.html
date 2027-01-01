@@ -1,0 +1,9 @@
+{% extends "_base.html" %}
+{% from "_components.html" import detail_card, action_button %}
+{% block content %}
+<p style="margin:0 0 16px;color:#3b3440;font-size:15px;line-height:24px;">A quick reminder: <strong>{{ event_name }}</strong> is tomorrow. We’ve included the schedule and your registration reference below.</p>
+{{ detail_card(details, 'Your event details') }}
+{% if instructions %}<p style="margin:0 0 16px;color:#514754;font-size:14px;line-height:22px;"><strong>Before you arrive:</strong><br>{{ instructions }}</p>{% endif %}
+{{ action_button('View Registration Details', status_url) }}
+<p style="margin:12px 0 0;color:#766b7b;font-size:12px;line-height:19px;">Times are shown in India Standard Time (IST).</p>
+{% endblock %}

@@ -2,76 +2,358 @@ generator client {
   provider = "prisma-client"
   output   = "../src/generated/prisma"
 }
-
 datasource db {
   provider = "postgresql"
 }
-
-model Admin {
-  id           String   @id @default(cuid())
-  email        String   @unique
+enum UserRole {
+  ADMIN
+  HOD
+  OPERATOR
+}
+enum EventCategory {
+  technical
+  cultural
+  general
+}
+enum PricingMode {
+  individual
+  team
+}
+enum ParticipationType {
+  individual
+  group
+  individual_and_group
+}
+enum RegistrationStatus {
+  pending
+  approved
+  rejected
+}
+enum ReviewDecision {
+  approved
+  rejected
+}
+enum EmailDeliveryStatus {
+  PENDING
+  PROCESSING
+  RETRY_WAIT
+  SENT
+  UNKNOWN
+  DEAD_LETTER
+  SUPPRESSED
+}
+model User {
+  id String @id @default(cuid())
+  fullName String
+  email String @unique
   passwordHash String
-  createdAt    DateTime @default(now())
-  reviews      PaymentReview[]
-}
-
-model Department {
-  id        String   @id @default(cuid())
-  name      String   @unique
+  role UserRole
+  disabled Boolean @default(false)
   createdAt DateTime @default(now())
-  events    Event[]
+  updatedAt DateTime @updatedAt
+  assignments UserDepartmentAssignment[]
+  reviewAssignments OperatorReviewAssignment[]
+  reviews PaymentReview[]
+  auditLogs AuditLog[]
 }
-
+model Department {
+  id String @id @default(cuid())
+  name String @unique
+  coordinator String @default("")
+  createdAt DateTime @default(now())
+  assignments UserDepartmentAssignment[]
+  events Event[]
+}
+model UserDepartmentAssignment {
+  userId String
+  departmentId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  assignedAt DateTime @default(now())
+  @@id([userId, departmentId])
+}
+model OperatorReviewAssignment {
+  userId String
+  scope String @default("payments")
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@id([userId, scope])
+}
 model Event {
-  id             String         @id @default(cuid())
-  slug           String         @unique
-  title          String
-  departmentId   String
-  department     Department     @relation(fields: [departmentId], references: [id])
-  coordinators   Coordinator[]
-  registrations  Registration[]
-  createdAt      DateTime       @default(now())
+  id String @id @default(cuid())
+  slug String @unique
+  name String
+  festivalName String
+  departmentId String
+  category EventCategory
+  description String
+  rules Json
+  feePaise Int?
+  displayPrice String?
+  pricingMode PricingMode @default(individual)
+  participationType ParticipationType @default(individual)
+  minTeamSize Int @default(1)
+  maxTeamSize Int @default(1)
+  eventDate DateTime?
+  startTime String?
+  endTime String?
+  venue String
+  artworkKey String?
+  registrationOpen Boolean @default(true)
+  published Boolean @default(false)
+  archived Boolean @default(false)
+  cancelled Boolean @default(false)
+  scheduleVersion Int @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  department Department @relation(fields: [departmentId], references: [id])
+  coordinators EventCoordinator[]
+  studentCoordinators EventStudentCoordinator[]
+  registrations Registration[]
+  outboxEmails OutboxEmail[]
+  scheduleChanges EventScheduleChange[]
+  discountedStudents DiscountedRegistration[]
 }
-
 model Coordinator {
-  id        String @id @default(cuid())
-  name      String
-  email     String?
-  eventId   String
-  event     Event  @relation(fields: [eventId], references: [id])
+  id String @id @default(cuid())
+  name String
+  email String?
+  events EventCoordinator[]
+  createdAt DateTime @default(now())
 }
-
+model EventCoordinator {
+  eventId String
+  coordinatorId String
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  coordinator Coordinator @relation(fields: [coordinatorId], references: [id], onDelete: Cascade)
+  @@id([eventId, coordinatorId])
+}
+model EventStudentCoordinator {
+  id String @id @default(cuid())
+  eventId String
+  name String
+  phoneRaw String
+  phoneNormalized String?
+  contactStatus String @default("verified")
+  displayOrder Int @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  @@unique([eventId, name, phoneRaw])
+  @@index([eventId, displayOrder])
+}
+model College {
+  id String @id @default(cuid())
+  name String @unique
+  createdAt DateTime @default(now())
+  roster StudentRoster[]
+  students Registration[]
+}
+model StudentRoster {
+  id String @id @default(cuid())
+  collegeId String
+  studentId String
+  active Boolean @default(true)
+  importedAt DateTime @default(now())
+  college College @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+  @@unique([collegeId, studentId])
+  @@index([studentId])
+}
+model CollegeStudent {
+  barcode String @id
+  discounts DiscountedRegistration[]
+}
+model DiscountedRegistration {
+  eventId String
+  barcode String
+  registrationId String
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  student CollegeStudent @relation(fields: [barcode], references: [barcode], onDelete: Restrict)
+  registration Registration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  @@id([eventId, barcode])
+  @@index([registrationId])
+}
 model Registration {
-  id            String        @id @default(cuid())
-  eventId       String
-  event         Event         @relation(fields: [eventId], references: [id])
+  id String @id @default(cuid())
+  reference String @unique
+  eventId String
+  eventNameSnapshot String
+  collegeId String
   applicantName String
   applicantEmail String
-  createdAt     DateTime      @default(now())
-  paymentProof  PaymentProof?
+  phone String
+  teamName String?
+  teamMembers Json?
+  mangalmayId String?
+  idVerified Boolean @default(false)
+  verifiedParticipantCount Int?
+  originalFeePaise Int?
+  discountPaise Int?
+  payablePaise Int?
+  pricingMode PricingMode
+  participationMode PricingMode?
+  participantCount Int?
+  participantDetails Json?
+  utr String?
+  status RegistrationStatus @default(pending)
+  statusVersion Int @default(1)
+  rejectionReason String?
+  submittedAt DateTime @default(now())
+  event Event @relation(fields: [eventId], references: [id])
+  college College @relation(fields: [collegeId], references: [id])
+  paymentProof PaymentProof?
+  outboxEmails OutboxEmail[]
+  discountedStudents DiscountedRegistration[]
+  @@index([eventId, submittedAt])
+  @@index([applicantEmail])
+  @@index([utr])
 }
-
 model PaymentProof {
-  id             String         @id @default(cuid())
-  registrationId String         @unique
-  registration   Registration   @relation(fields: [registrationId], references: [id])
-  storageKey     String
-  createdAt      DateTime       @default(now())
-  review         PaymentReview?
+  id String @id @default(cuid())
+  registrationId String @unique
+  storageKey String
+  mimeType String
+  sizeBytes Int
+  createdAt DateTime @default(now())
+  registration Registration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  review PaymentReview?
 }
-
 model PaymentReview {
-  id             String       @id @default(cuid())
-  paymentProofId String       @unique
-  paymentProof   PaymentProof @relation(fields: [paymentProofId], references: [id])
-  adminId        String
-  admin          Admin        @relation(fields: [adminId], references: [id])
-  decision       String
-  reviewedAt     DateTime     @default(now())
+  id String @id @default(cuid())
+  paymentProofId String @unique
+  reviewerId String?
+  decision ReviewDecision?
+  rejectionReason String?
+  reviewedAt DateTime?
+  createdAt DateTime @default(now())
+  paymentProof PaymentProof @relation(fields: [paymentProofId], references: [id], onDelete: Cascade)
+  reviewer User? @relation(fields: [reviewerId], references: [id])
+}
+model Session {
+  sid String @id
+  sess Json
+  expire DateTime
+  @@index([expire])
+}
+model AuditLog {
+  id String @id @default(cuid())
+  actorId String?
+  action String
+  entity String
+  entityId String?
+  metadata Json?
+  createdAt DateTime @default(now())
+  actor User? @relation(fields: [actorId], references: [id])
+  @@index([entity, entityId])
+}
+model OutboxEmail {
+  id String @id @default(cuid())
+  kind String
+  recipient String
+  payload Json
+  templateId String @default("registration_received")
+  idempotencyKey String @unique
+  registrationId String?
+  eventId String?
+  scheduleVersion Int?
+  status EmailDeliveryStatus @default(PENDING)
+  deliveryStatus String @default("queued")
+  selectedProvider String?
+  providerMessageId String?
+  attempts Int @default(0)
+  maxAttempts Int @default(6)
+  redriveCount Int @default(0)
+  maxRedrives Int @default(3)
+  sentAt DateTime?
+  deliveredAt DateTime?
+  failedAt DateTime?
+  lastError String?
+  nextAttempt DateTime @default(now())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  registration Registration? @relation(fields: [registrationId], references: [id], onDelete: SetNull)
+  event Event? @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  @@index([sentAt, nextAttempt])
+  @@index([status, nextAttempt])
+  @@index([registrationId, kind])
+  @@index([eventId, scheduleVersion, kind])
+  deliveryAttempts EmailDeliveryAttempt[]
+}
+model EmailDeliveryAttempt {
+  id String @id @default(cuid())
+  outboxEmailId String
+  provider String
+  attemptNumber Int
+  result String
+  providerMessageId String?
+  errorCategory String?
+  sanitizedError String?
+  createdAt DateTime @default(now())
+  outboxEmail OutboxEmail @relation(fields: [outboxEmailId], references: [id], onDelete: Cascade)
+  @@unique([outboxEmailId, attemptNumber])
+  @@index([outboxEmailId, createdAt])
+}
+model SuppressedEmail {
+  email String @id
+  reason String
+  provider String?
+  createdAt DateTime @default(now())
+}
+model EmailProviderHealth {
+  provider String @id
+  consecutiveFailures Int @default(0)
+  openUntil DateTime?
+  lastErrorCategory String?
+  updatedAt DateTime @updatedAt
+}
+model EmailWebhookEvent {
+  id String @id @default(cuid())
+  provider String
+  providerEventId String
+  providerMessageId String?
+  idempotencyKey String?
+  eventType String
+  payload Json
+  receivedAt DateTime @default(now())
+  @@unique([provider, providerEventId])
+  @@index([providerMessageId])
+  @@index([idempotencyKey])
+}
+model EventScheduleChange {
+  id String @id @default(cuid())
+  eventId String
+  version Int
+  changeType String
+  previous Json
+  current Json
+  note String?
+  createdAt DateTime @default(now())
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  @@unique([eventId, version])
+}
+model PortalSettings {
+  id String @id @default("main")
+  festivalName String @default("ZEAL")
+  edition String @default("25.0")
+  startsOn String @default("")
+  endsOn String @default("")
+  timezone String @default("Asia/Kolkata")
+  venue String @default("")
+  registrationOpensAt String @default("")
+  registrationClosesAt String @default("")
+  globalRegistrationOpen Boolean @default(true)
+  heroAsset String @default("/assets/hero-stage.png")
+  logoAsset String @default("/assets/mangalmay-logo.webp")
+  adminName String @default("")
+  adminEmail String @default("")
+  upiId String?
+  paymentInstructions String @default("")
+  qrStorageKey String?
+  contactEmail String?
+  contactPhone String?
+  updatedAt DateTime @updatedAt
 }
 
-model PortalSettings {
-  id        String   @id @default("main")
-  title     String
-  updatedAt DateTime @updatedAt
+model FestivalSeedState {
+  id        String   @id
+  createdAt DateTime @default(now())
 }

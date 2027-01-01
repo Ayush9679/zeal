@@ -1,0 +1,2 @@
+ALTER TABLE "Department" ADD COLUMN "coordinator" TEXT NOT NULL DEFAULT '';
+ALTER TABLE "PortalSettings" ADD COLUMN "startsOn" TEXT NOT NULL DEFAULT '', ADD COLUMN "endsOn" TEXT NOT NULL DEFAULT '', ADD COLUMN "heroAsset" TEXT NOT NULL DEFAULT '/assets/hero-stage.png', ADD COLUMN "logoAsset" TEXT NOT NULL DEFAULT '/assets/mangalmay-logo.png', ADD COLUMN "adminName" TEXT NOT NULL DEFAULT '', ADD COLUMN "adminEmail" TEXT NOT NULL DEFAULT '';

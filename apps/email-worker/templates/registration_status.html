@@ -1,0 +1,16 @@
+{% extends "_base.html" %}
+{% from "_components.html" import detail_card, action_button %}
+{% block content %}
+{% if approved %}
+<p style="margin:0 0 16px;color:#3b3440;font-size:15px;line-height:24px;">Good news — your registration for <strong>{{ event_name }}</strong> has been approved. We’re looking forward to seeing you at ZEAL 25.0.</p>
+<p style="margin:0 0 15px;color:#625968;font-size:14px;line-height:22px;">ZEAL 25.0 takes place 18–19 February 2027 (Asia/Kolkata). Your event schedule will be confirmed separately.</p>
+{{ detail_card(details, 'Approved registration') }}
+<p style="margin:0;color:#625968;font-size:14px;line-height:22px;">Keep your registration reference with you and review the event details below before you arrive.</p>
+{% else %}
+<p style="margin:0 0 16px;color:#3b3440;font-size:15px;line-height:24px;">Your registration for <strong>{{ event_name }}</strong> has been reviewed. Its current status is shown below.</p>
+{{ detail_card(details, 'Registration status') }}
+{% if rejection_reason %}<p style="margin:0 0 14px;color:#514754;font-size:14px;line-height:22px;"><strong>Reason provided:</strong> {{ rejection_reason }}</p>{% endif %}
+<p style="margin:0;color:#625968;font-size:14px;line-height:22px;">If you need clarification, reply to this message.</p>
+{% endif %}
+{{ action_button('View Registration Details', status_url) }}
+{% endblock %}

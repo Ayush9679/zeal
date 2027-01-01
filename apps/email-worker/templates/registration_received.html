@@ -1,0 +1,9 @@
+{% extends "_base.html" %}
+{% from "_components.html" import detail_card, action_button %}
+{% block content %}
+<p style="margin:0 0 15px;color:#3b3440;font-size:15px;line-height:24px;">We’ve successfully received your registration for <strong>{{ event_name }}</strong>. Your registration is awaiting review; this email confirms receipt only.</p>
+<p style="margin:0 0 15px;color:#625968;font-size:14px;line-height:22px;">ZEAL 25.0 takes place 18–19 February 2027 (Asia/Kolkata). Your event schedule will be confirmed separately.</p>
+{{ detail_card(details, 'Your registration') }}
+<p style="margin:0;color:#625968;font-size:14px;line-height:22px;">Keep your reference handy. We’ll email you when your registration status changes.</p>
+{{ action_button('View Application Status', status_url) }}
+{% endblock %}

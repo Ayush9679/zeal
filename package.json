@@ -9,18 +9,16 @@
     "apps/*"
   ],
   "scripts": {
-    "postinstall": "node scripts/workspaces.mjs db:generate",
     "dev": "node scripts/workspaces.mjs dev",
     "build": "node scripts/workspaces.mjs build",
     "lint": "eslint .",
     "typecheck": "node scripts/workspaces.mjs typecheck",
     "test": "node scripts/workspaces.mjs test",
     "format": "prettier --write .",
-    "db:up": "docker compose up -d db",
-    "db:down": "docker compose down",
     "db:generate": "node scripts/workspaces.mjs db:generate",
     "db:validate": "node scripts/workspaces.mjs db:validate",
     "db:migrate": "node scripts/workspaces.mjs db:migrate",
+    "db:migrate:deploy": "npm run db:migrate:deploy --workspace @zeal/api",
     "db:seed": "node scripts/workspaces.mjs db:seed"
   },
   "devDependencies": {
@@ -29,5 +27,10 @@
     "eslint": "^9.0.0",
     "prettier": "^3.0.0",
     "typescript-eslint": "^8.0.0"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "@prisma/engines@7.10.1": true,
+    "prisma@7.10.1": true
   }
 }

@@ -1,0 +1,2 @@
+ALTER TABLE "PortalSettings"
+ADD COLUMN IF NOT EXISTS "timezone" TEXT NOT NULL DEFAULT 'Asia/Kolkata';

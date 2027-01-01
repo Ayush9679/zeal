@@ -1,10 +1,125 @@
+# ==========================================
+# ZEAL 25.0 - Production .gitignore
+# ==========================================
+
+# Node.js dependencies and caches
 node_modules/
 .npm-cache/
+.npm/
+.pnpm-store/
+.yarn/cache/
+
+# Build outputs
 dist/
+build/
 coverage/
+.vite/
+*.tsbuildinfo
+
+# Environment variables and secrets
 .env
 .env.*
 !.env.example
+!.env.*.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+
+# Private handover and student records
+.private/
+college-barcodes.txt
+apps/api/prisma/seed-data/festival-config.json
+
+# Database backups and dumps
+backups/
+*.dump
+*.backup
+*.sql.gz
+*.sqlite
+*.sqlite3
+*.db
+
+# Runtime uploads and payment screenshots
 uploads/
+screenshots/
+
+# Generated Prisma client
 apps/api/src/generated/
-*.tsbuildinfo
+
+# Python virtual environments
+.venv/
+venv/
+env/
+
+# Python compiled files and caches
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.pytype/
+
+# Python test and coverage outputs
+.coverage
+.coverage.*
+htmlcov/
+
+# Celery runtime files
+celerybeat-schedule
+celerybeat-schedule.*
+celerybeat.pid
+celeryworker.pid
+
+# Redis runtime files
+dump.rdb
+appendonly.aof
+appendonlydir/
+
+# Local exports and temporary files
+.local-public-export/
+tmp/
+temp/
+*.tmp
+*.temp
+*.bak
+*.swp
+
+# Browser automation and debugging
+.chrome-*/
+playwright-report/
+test-results/
+blob-report/
+
+# Application and development logs
+.demo-logs/
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# IDE and editor settings
+.vscode/
+.idea/
+.history/
+*.suo
+*.user
+
+# Operating system files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Temporary images in repository root only
+/*.png
+/*.jpg
+/*.jpeg
+/*.webp
+
+# ==========================================
+# END OF ZEAL .gitignore
+# ==========================================

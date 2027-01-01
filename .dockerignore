@@ -1,0 +1,62 @@
+# Git metadata and repository-local environment secrets
+.git
+**/.git
+**/.git/**
+.env
+.env.*
+**/.env
+**/.env.*
+.private
+.private/**
+apps/api/prisma/seed-data/festival-config.json
+
+# Installed dependencies are recreated from the package lockfile in the image
+node_modules
+**/node_modules
+**/node_modules/**
+
+# Python bytecode, virtual environments, and test/tool caches
+__pycache__
+**/__pycache__
+*.py[cod]
+**/*.py[cod]
+.pytest_cache
+**/.pytest_cache
+.mypy_cache
+**/.mypy_cache
+.ruff_cache
+**/.ruff_cache
+.venv
+**/.venv
+venv
+**/venv
+
+# Coverage, logs, and temporary files
+.coverage
+.coverage.*
+coverage
+**/coverage
+htmlcov
+**/htmlcov
+*.log
+**/*.log
+tmp
+**/tmp
+temp
+**/temp
+*.tmp
+**/*.tmp
+
+# Local npm cache and user-uploaded payment files are runtime data, not image inputs
+.npm-cache
+apps/api/uploads
+apps/api/uploads/**
+
+# Browser profiles and visual test snapshots kept locally at the repository root
+.chrome-*
+
+# The API image builds only the API workspace and does not serve the web bundle
+apps/web/dist
+apps/web/dist/**
+apps/web/public
+apps/web/public/**

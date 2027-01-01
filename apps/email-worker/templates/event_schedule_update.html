@@ -1,0 +1,21 @@
+{% extends "_base.html" %}
+{% from "_components.html" import detail_card, schedule_card, action_button %}
+{% block content %}
+{% if cancelled %}
+<p style="margin:0 0 16px;color:#3b3440;font-size:15px;line-height:24px;">We’re sorry to let you know that <strong>{{ event_name }}</strong> has been cancelled. Your registration reference is included below.</p>
+{{ detail_card(details, 'Event update') }}
+{% if instructions %}<p style="margin:0 0 15px;color:#514754;font-size:14px;line-height:22px;"><strong>Next steps:</strong><br>{{ instructions }}</p>{% else %}<p style="margin:0 0 15px;color:#514754;font-size:14px;line-height:22px;">We’ll share any further updates through this email address.</p>{% endif %}
+{% elif rescheduled %}
+<p style="margin:0 0 14px;color:#3b3440;font-size:15px;line-height:24px;">Please note an important schedule change for <strong>{{ event_name }}</strong>. The previous and updated details are shown here.</p>
+<p style="margin:0 0 7px;color:#716777;font-size:12px;line-height:18px;">Registration reference: <strong>{{ registration_reference }}</strong></p>
+{{ schedule_card('PREVIOUS SCHEDULE', previous, false) }}
+{{ schedule_card('UPDATED SCHEDULE', current, true) }}
+{% if instructions %}<p style="margin:14px 0 0;color:#514754;font-size:14px;line-height:22px;">{{ instructions }}</p>{% endif %}
+<p style="margin:12px 0 0;color:#766b7b;font-size:12px;line-height:19px;">Times are shown in India Standard Time (IST).</p>
+{% else %}
+<p style="margin:0 0 15px;color:#3b3440;font-size:15px;line-height:24px;">There’s an important update about <strong>{{ event_name }}</strong>. Please review the latest information below.</p>
+{{ detail_card(details, 'Current event details') }}
+{% if instructions %}<p style="margin:0;color:#514754;font-size:14px;line-height:22px;">{{ instructions }}</p>{% endif %}
+{% endif %}
+{{ action_button('View Updated Event Schedule', events_url) }}
+{% endblock %}

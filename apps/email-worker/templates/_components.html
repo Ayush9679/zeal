@@ -1,0 +1,19 @@
+{% macro detail_card(rows, title='Registration details') -%}
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;margin:21px 0 24px;border:1px solid #e8e0ee;border-radius:12px;background:#fcfafd;">
+  <tr><td style="padding:15px 18px 4px;color:#5c2877;font-size:13px;line-height:19px;font-weight:bold;">{{ title }}</td></tr>
+  {% for label, value in rows %}{% if value %}<tr><td style="padding:9px 18px;border-bottom:1px solid #eee9f2;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td width="38%" valign="top" style="width:38%;padding-right:12px;color:#766b7b;font-size:12px;line-height:18px;">{{ label }}</td><td class="detail-value" valign="top" align="right" style="color:#302638;font-size:13px;line-height:19px;font-weight:bold;word-break:break-word;">{{ value }}</td></tr></table></td></tr>{% endif %}{% endfor %}
+  <tr><td style="height:7px;font-size:0;line-height:0;">&nbsp;</td></tr>
+</table>
+{%- endmacro %}
+
+{% macro action_button(label, url) -%}
+{% if url %}<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:23px 0 8px;"><tr><td align="center" bgcolor="#772b87" style="border-radius:8px;background:#772b87;"><a href="{{ url }}" target="_blank" style="display:inline-block;padding:13px 21px;border:1px solid #772b87;border-radius:8px;color:#ffffff;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:19px;font-weight:bold;text-decoration:none;">{{ label }}</a></td></tr></table>{% endif %}
+{%- endmacro %}
+
+{% macro schedule_card(title, schedule, emphasis=false) -%}
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;margin:12px 0;border:1px solid {{ '#d9b4e5' if emphasis else '#e8e0ee' }};border-radius:11px;background:{{ '#fbf5fd' if emphasis else '#fcfafd' }};">
+  <tr><td style="padding:14px 17px 5px;color:{{ '#682883' if emphasis else '#6c6171' }};font-size:12px;line-height:18px;font-weight:bold;letter-spacing:.3px;">{{ title }}</td></tr>
+  {% for label, value in [('Date', schedule.date_display), ('Time', schedule.time_display), ('Venue', schedule.venue_display)] %}{% if value %}<tr><td style="padding:5px 17px;color:#33293a;font-size:13px;line-height:19px;"><strong>{{ label }}:</strong> {{ value }}</td></tr>{% endif %}{% endfor %}
+  <tr><td style="height:8px;font-size:0;line-height:0;">&nbsp;</td></tr>
+</table>
+{%- endmacro %}
