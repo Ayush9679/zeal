@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import express from 'express';
 import request from 'supertest';
-import { createApp } from './app.js';
+import { createApp, sessionCookieOptions } from './app.js';
 import { requireRole, type AuthedRequest } from './auth.js';
 import { UserRole } from './generated/prisma/client.js';
 import { eventSchema, paymentDecisionSchema, paise, registrationPrice, registrationSchema } from './routes.js';
@@ -14,6 +14,19 @@ describe('GET /api/health', () => {
       status: 'ok',
       application: 'mangalmay-zeal-portal',
     });
+    expect(response.headers['cache-control']).toContain('no-store');
+    expect(response.headers.vary).toContain('Cookie');
+  });
+});
+describe('session cookie policy', () => {
+  it('uses a host-only, secure, HttpOnly, same-site production cookie with the existing expiration', () => {
+    expect(sessionCookieOptions('production')).toEqual({
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: true,
+      maxAge: 8 * 60 * 60 * 1000,
+    });
+    expect(sessionCookieOptions('development').secure).toBe(false);
   });
 });
 describe('GET /api/payment-proof-policy', () => {

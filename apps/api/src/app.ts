@@ -11,6 +11,15 @@ import multer from 'multer';
 import { ZodError } from 'zod';
 import { compressJsonResponses } from './httpCompression.js';
 
+export function sessionCookieOptions(nodeEnv: string) {
+  return {
+    httpOnly: true as const,
+    sameSite: 'lax' as const,
+    secure: nodeEnv === 'production',
+    maxAge: 8 * 60 * 60 * 1000,
+  };
+}
+
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
@@ -54,17 +63,20 @@ export function createApp() {
         env.SESSION_SECRET ?? 'development-only-session-secret-change-me-32',
       resave: false,
       saveUninitialized: false,
-      cookie: {
-        httpOnly: true,
-        sameSite: env.NODE_ENV === 'production' ? 'none' : 'lax',
-        secure: env.NODE_ENV === 'production',
-        maxAge: 8 * 60 * 60 * 1000,
-      },
+      // No Domain is set, so the cookie remains host-only.
+      cookie: sessionCookieOptions(env.NODE_ENV),
       store: env.DATABASE_URL
         ? new PgSession({ conString: env.DATABASE_URL, tableName: 'Session' })
         : undefined,
     }),
   );
+  app.use('/api', (_request, response, next) => {
+    response.setHeader('Cache-Control', 'private, no-store, max-age=0');
+    response.setHeader('Pragma', 'no-cache');
+    response.setHeader('Expires', '0');
+    response.vary('Cookie');
+    next();
+  });
   app.get('/api/health', (_request, response) =>
     response.json({ status: 'ok', application: 'mangalmay-zeal-portal' }),
   );
