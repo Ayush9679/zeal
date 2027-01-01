@@ -390,8 +390,22 @@ export function createApiRouter() {
         }
     });
     router.get('/admin/events', requireRole(UserRole.ADMIN, UserRole.HOD, UserRole.OPERATOR), async (req, res) => {
-        const ids = await getPrisma().userDepartmentAssignment.findMany({ where: { userId: req.user!.id } });
-        res.json(await getPrisma().event.findMany({ where: req.user!.role === 'ADMIN' ? {} : { departmentId: { in: ids.map(a => a.departmentId) } }, include: { department: true, coordinators: { include: { coordinator: true } } } }));
+        const db = getPrisma();
+        const [ids, settings] = await Promise.all([
+            db.userDepartmentAssignment.findMany({ where: { userId: req.user!.id } }),
+            db.portalSettings.findUnique({ where: { id: 'main' }, select: { globalRegistrationOpen: true, registrationOpensAt: true, registrationClosesAt: true } }),
+        ]);
+        const events = await db.event.findMany({ where: req.user!.role === 'ADMIN' ? {} : { departmentId: { in: ids.map(a => a.departmentId) } }, include: { department: true, coordinators: { include: { coordinator: true } } } });
+        res.json(events.map(event => {
+            const availability = registrationAvailability({
+                environmentEnabled: env.REGISTRATION_ENABLED,
+                globalEnabled: settings?.globalRegistrationOpen ?? true,
+                eventEnabled: event.registrationOpen && event.published && !event.archived && !event.cancelled,
+                opensAt: settings?.registrationOpensAt,
+                closesAt: settings?.registrationClosesAt,
+            });
+            return { ...event, eventRegistrationOpen: event.registrationOpen, registrationOpen: availability.open, registrationAvailabilityMessage: availability.message, registrationAvailabilityStatus: availability.status };
+        }));
     });
     router.get('/admin/departments', requireRole(UserRole.ADMIN, UserRole.HOD), async (req, res) => {
         const ids = await getPrisma().userDepartmentAssignment.findMany({ where: { userId: req.user!.id } });
