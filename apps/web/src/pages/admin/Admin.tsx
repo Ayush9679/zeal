@@ -137,7 +137,7 @@ export function ManageEvents() {
   }, []);
 
   function openEditor(event: Event) {
-    setBannerFile(null); setBannerRemoved(false); setBannerError(''); setEditing(event);
+    setBannerFile(null); setBannerRemoved(false); setBannerError(''); setEditing({ ...event, registrationOpen: event.eventRegistrationOpen ?? event.registrationOpen });
   }
   function chooseBanner(file?: File) {
     if (!file) return;
@@ -164,7 +164,7 @@ export function ManageEvents() {
 
   return <Page title="Manage Events" action={<button className="button" onClick={() => openEditor({ ...blankEvent, departmentId: departments[0]?.id || '' })}>Add New Event</button>}>
     <div className="panel"><div className="toolbar"><input aria-label="Search events" placeholder="Search events" value={search} onChange={(e) => setSearch(e.target.value)} /><select aria-label="Department" value={department} onChange={(e) => setDepartment(e.target.value)}><option value="all">All departments</option>{departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></div>
-    <div className="table-wrap"><table className="manage-events-table"><thead><tr><th>Event Name</th><th>Festival Name</th><th>Department</th><th>Fee</th><th>Date</th><th>Venue</th><th>Status</th><th>Actions</th></tr></thead><tbody>{shown.map((event) => <tr key={event.id}><td>{event.name}</td><td>{event.festivalName}</td><td>{departmentLabel(event, departments)}</td><td>{eventFee(event)}</td><td>{event.date || 'Schedule confirmation required'}</td><td>{event.venue || 'Venue to be announced'}</td><td>{event.published ? 'Published' : 'Unpublished'} · {event.registrationOpen ? 'Open' : 'Closed'}</td><td className="event-action-cell"><div className="row-actions"><button onClick={() => openEditor({ ...event, displayPrice: event.displayPrice || (event.fee === null ? '' : String(event.fee)) })}>Edit</button><button onClick={() => void archive(event)}>Archive</button><button onClick={() => void remove(event)}>Delete</button></div></td></tr>)}</tbody></table></div>
+    <div className="table-wrap"><table className="manage-events-table"><thead><tr><th>Event Name</th><th>Festival Name</th><th>Department</th><th>Fee</th><th>Date</th><th>Venue</th><th>Status</th><th>Actions</th></tr></thead><tbody>{shown.map((event) => <tr key={event.id}><td>{event.name}</td><td>{event.festivalName}</td><td>{departmentLabel(event, departments)}</td><td>{eventFee(event)}</td><td>{event.date || 'Schedule confirmation required'}</td><td>{event.venue || 'Venue to be announced'}</td><td>{event.published ? 'Published' : 'Unpublished'} · {(event.eventRegistrationOpen ?? event.registrationOpen) ? 'Open' : 'Closed'}</td><td className="event-action-cell"><div className="row-actions"><button onClick={() => openEditor({ ...event, displayPrice: event.displayPrice || (event.fee === null ? '' : String(event.fee)) })}>Edit</button><button onClick={() => void archive(event)}>Archive</button><button onClick={() => void remove(event)}>Delete</button></div></td></tr>)}</tbody></table></div>
     {!shown.length && <p>No events found.</p>}</div>
     {editing && <div className="dialog-backdrop"><div className="dialog" role="dialog" aria-modal="true" aria-label={editing.id ? 'Edit event' : 'Add event'}><h2>{editing.id ? 'Edit Event' : 'Add Event'}</h2><form onSubmit={save}><div className="fields">
       <label>Event Name<input required value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} /></label>

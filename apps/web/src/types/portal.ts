@@ -39,6 +39,8 @@ export interface Event {
   maxTeamSize: number;
   bannerUrl?: string;
   registrationOpen: boolean;
+  /** Event-level setting before global, environment, publication, and schedule gates are applied. */
+  eventRegistrationOpen?: boolean;
   cancelled?: boolean;
   scheduleVersion?: number;
   notifyRegistrants?: boolean;
