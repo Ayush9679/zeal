@@ -19,7 +19,7 @@
       - key: SESSION_SECRET
         generateValue: true
       - key: REGISTRATION_ENABLED
-        value: "false"
+        value: "true"
       - key: STORAGE_DRIVER
         value: r2
       - key: EVENT_BANNER_STORAGE_DRIVER
