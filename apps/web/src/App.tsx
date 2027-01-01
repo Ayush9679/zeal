@@ -96,6 +96,15 @@ function Provider({ children }: { children: ReactNode }) {
     }).catch(() => setAuth(false)).finally(() => setAuthReady(true));
   }, []);
   useEffect(() => {
+    const handleUnauthorized = () => {
+      setCsrfToken('');
+      setRole('ADMIN');
+      setAuth(false);
+    };
+    window.addEventListener('zeal:unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('zeal:unauthorized', handleUnauthorized);
+  }, []);
+  useEffect(() => {
     if (!authReady || import.meta.env.TEST) return;
     if (!auth) setRegistrations([]);
     void refresh().catch((error: Error) => { toast.error(error.message); });

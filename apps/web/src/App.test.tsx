@@ -257,10 +257,13 @@ describe('application', () => {
     await settleRoute();
     expect(container.querySelector('.announcement')?.textContent).toContain('18–19 February 2027');
   });
-  it('filters the catalogue by search and department', async () => {
+  it('filters the catalogue by search without a department filter', async () => {
     window.history.pushState({}, '', '/events');
-    render(<App />);
+    const { container } = render(<App />);
     await settleRoute();
+    expect(screen.queryByRole('combobox', { name: 'Department' })).not.toBeInTheDocument();
+    expect(container.querySelectorAll('.event-card-title .badge')).toHaveLength(0);
+    expect(screen.getByRole('combobox', { name: 'Registration status' })).toBeInTheDocument();
     fireEvent.change(screen.getByRole('textbox', { name: 'Search events' }), {
       target: { value: 'Robo' },
     });
@@ -268,10 +271,6 @@ describe('application', () => {
     expect(
       screen.getByRole('heading', { name: 'Robo Race' }),
     ).toBeInTheDocument();
-    fireEvent.change(screen.getByRole('combobox', { name: 'Department' }), {
-      target: { value: 'bca' },
-    });
-    expect(screen.getByText('0 results')).toBeInTheDocument();
   }, 15000);
   it('keeps catalogue cards and an empty state when search has two or no matches', async () => {
     window.history.pushState({}, '', '/events');
@@ -312,7 +311,7 @@ describe('application', () => {
     expect(
       within(robo).getByRole('link', { name: 'View Details' }),
     ).toHaveAttribute('href', '/events/robo-race');
-    expect(within(robo).getByText('B.Tech')).toBeInTheDocument();
+    expect(within(robo).queryByText('B.Tech')).not.toBeInTheDocument();
     expect(
       within(robo).getByRole('link', { name: 'Register' }),
     ).toHaveAttribute('href', '/register?event=robo-race');
@@ -461,7 +460,7 @@ describe('application', () => {
       Object.assign(excluded, original);
     }
   });
-  it('shows admin event edits on the public event details page', async () => {
+  it('shows admin event edits without department card labels or a catalogue department filter', async () => {
     window.history.pushState({}, '', '/admin/login');
     render(<App />);
     await settleRoute();
@@ -537,8 +536,8 @@ describe('application', () => {
       expect(card).not.toBeNull();
       return card!;
     });
-    expect(within(updated).getByText('BCA')).toBeInTheDocument();
-    fireEvent.change(screen.getByRole('combobox', { name: 'Department' }), { target: { value: 'bca' } });
+    expect(within(updated).queryByText('BCA')).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Department' })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'INNO Quest' })).toBeInTheDocument();
   }, 15000);
   it('previews, cancels and confirms banner changes in the event editor without saving early', async () => {

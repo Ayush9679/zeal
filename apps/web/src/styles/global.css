@@ -552,14 +552,6 @@ img {
   overflow-wrap: anywhere;
 }
 
-.event-card .badge {
-  text-align: center;
-  flex-shrink: 0;
-  max-width: 45%;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
 .badge {
   color: var(--primary);
   border: 1px solid #dcb6d1;

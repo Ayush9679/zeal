@@ -192,7 +192,6 @@ function EventCard({ event }: { event: Event }) {
             <h3>{event.name}</h3>
             {showFestivalLabel && <p>{festivalLabel}</p>}
           </div>
-          <span className="badge">{event.departmentName?.trim() || departmentName(event.departmentId)}</span>
         </div>
         <p className="muted">
           {event.category === 'general'
@@ -387,9 +386,8 @@ export function HomePage() {
   );
 }
 export function EventsPage() {
-  const { events, departments, loadError } = usePortal();
+  const { events, loadError } = usePortal();
   const [search, setSearch] = useState('');
-  const [dept, setDept] = useState('all');
   const [category, setCategory] = useState('all');
   const [status, setStatus] = useState('all');
   const shown = events.filter(
@@ -398,7 +396,6 @@ export function EventsPage() {
       `${e.name} ${e.festivalName}`
         .toLowerCase()
         .includes(search.toLowerCase()) &&
-      (dept === 'all' || e.departmentId === dept) &&
       (category === 'all' ||
         (category === 'management'
           ? e.category === 'general'
@@ -433,18 +430,6 @@ export function EventsPage() {
             ))}
           </div>
           <select
-            aria-label="Department"
-            value={dept}
-            onChange={(e) => setDept(e.target.value)}
-          >
-            <option value="all">All departments</option>
-            {departments.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name}
-              </option>
-            ))}
-          </select>
-          <select
             aria-label="Registration status"
             value={status}
             onChange={(e) => setStatus(e.target.value)}
@@ -460,7 +445,6 @@ export function EventsPage() {
             className="text-button"
             onClick={() => {
               setSearch('');
-              setDept('all');
               setCategory('all');
               setStatus('all');
             }}
