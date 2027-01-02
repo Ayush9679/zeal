@@ -7,7 +7,6 @@ import {
   UtensilsCrossed,
   UsersRound,
   Wrench,
-  MapPin,
   Menu,
   Search,
   Phone,
@@ -25,8 +24,6 @@ import {
   eventDate,
   eventFee,
   eventTeamSize,
-  eventTime,
-  eventVenue,
 } from '../../lib/eventPresentation';
 
 export const departmentName = (id: string) =>
@@ -207,16 +204,8 @@ function EventCard({ event }: { event: Event }) {
             Team size<strong>{eventTeamSize(event)}</strong>
           </span>
           <span>
-            Venue<strong>{eventVenue(event)}</strong>
-          </span>
-          <span>
             Date<strong>{eventDate(event)}</strong>
           </span>
-          {event.startTime && (
-            <span>
-              Timing<strong>{eventTime(event)}</strong>
-            </span>
-          )}
         </div>
         {!event.registrationOpen && event.registrationAvailabilityMessage && <small className="muted registration-availability">{event.registrationAvailabilityMessage}</small>}
         <div className="card-actions">
@@ -290,10 +279,6 @@ export function HomePage() {
                   {settings.festivalName} {settings.edition}
                   <br />
                   {formatFestivalRange(settings.startsOn, settings.endsOn)}
-                </span>
-                <span>
-                  <MapPin />
-                  {settings.venue?.trim() || 'Festival venue to be announced'}
                 </span>
               </div>
               <div className="actions">
@@ -579,10 +564,6 @@ export function EventDetailsPage() {
               <dd>{eventTeamSize(event)}</dd>
               <dt>Date</dt>
               <dd>{eventDate(event)}</dd>
-              <dt>Timing</dt>
-              <dd>{eventTime(event)}</dd>
-              <dt>Venue</dt>
-              <dd>{eventVenue(event)}</dd>
             </dl>
             {event.registrationOpen ? (
               <Link className="button full" to={`/register?event=${event.id}`}>

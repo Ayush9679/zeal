@@ -714,9 +714,9 @@ describe('application', () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/Updated event rule/)).toBeInTheDocument();
     expect(screen.getByText('Demo Coordinator')).toBeInTheDocument();
-    expect(screen.getByText('Hall A')).toBeInTheDocument();
+    expect(screen.queryByText('Hall A')).not.toBeInTheDocument();
     expect(screen.getByText('₹300 per student')).toBeInTheDocument();
-    expect(screen.getByText('10:00')).toBeInTheDocument();
+    expect(screen.queryByText('10:00')).not.toBeInTheDocument();
     window.history.pushState({}, '', '/events');
     window.dispatchEvent(new PopStateEvent('popstate'));
     const updated = await waitFor(() => {

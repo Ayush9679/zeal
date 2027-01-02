@@ -13,7 +13,7 @@ export function EventCardSkeleton() {
         </div>
         <span className="skeleton-block skeleton-line skeleton-category" />
         <div className="event-meta skeleton-meta">
-          {['Entry fee', 'Team size', 'Venue', 'Date', 'Timing'].map((label) => (
+          {['Entry fee', 'Team size', 'Date'].map((label) => (
             <span key={label}>
               {label}<strong className="skeleton-block skeleton-line skeleton-meta-value" />
             </span>

@@ -34,8 +34,6 @@ import { isDiscountExcludedEvent } from '../../features/registrations/pricing';
 import {
   eventDate,
   eventFee,
-  eventTime,
-  eventVenue,
 } from '../../lib/eventPresentation';
 
 function InstitutionFields({ collegeId, otherName, barcode, verified, error, barcodeError, fixedTeamMember, discountsEnabled = true, onInstitutionChange, onOtherNameChange, onBarcodeChange }: {
@@ -311,7 +309,6 @@ export function RegisterPage() {
             <p>
               Entry fee · {selected ? eventFee(selected) : 'To be announced'}
             </p>
-            <p>Venue · {selected ? eventVenue(selected) : 'To be announced'}</p>
             <p>
               Pricing ·{' '}
               {selected?.pricingMode === 'team'
@@ -319,11 +316,7 @@ export function RegisterPage() {
                 : 'Per participant'}
             </p>
             <FeeBreakdown event={selected} verifiedCount={verifiedCount} participantCount={participationMode === 'team' ? participantCount : 1} />
-            {selected && (
-              <p>
-                Schedule · {eventDate(selected)} · {eventTime(selected)}
-              </p>
-            )}
+            {selected && <p>Date · {eventDate(selected)}</p>}
           </aside>
         </div>
       </main>
@@ -350,7 +343,7 @@ export function PaymentPage() {
   const { draft, events, settings, setLatest, setDraft, refresh } = usePortal();
   const selected = events.find((e) => e.id === draft?.eventId);
   const paidEvent = !!selected && selected.fee !== null && selected.fee > 0;
-  const paymentConfigured = !!settings.upiId.trim() && !!settings.qrImageUrl?.trim();
+  const paymentConfigured = !!settings.qrImageUrl?.trim();
   const [uploadPolicy, setUploadPolicy] = useState<{ maxBytes: number; acceptedMimeTypes: string[] }>();
   const [uploadPolicyError, setUploadPolicyError] = useState('');
   useEffect(() => {
@@ -524,8 +517,7 @@ export function PaymentPage() {
             onSubmit={form.handleSubmit(submit)}
           >
             <h2>Submit payment information</h2>
-            {!settings.upiId && <div className="notice">Payment instructions will be available when the campus payment destination is configured. Do not send a payment until then.</div>}
-            {paidEvent && !paymentConfigured && <div className="notice" role="alert">Payment setup is incomplete. Registration will open after the approved UPI ID and payment QR are configured.</div>}
+            {paidEvent && !paymentConfigured && <div className="notice" role="alert">Payment setup is incomplete. Registration will open after the payment QR is configured.</div>}
             {settings.paymentInstructions?.trim() && <p className="payment-instructions">{settings.paymentInstructions}</p>}
             {selected.fee === null && (
               <div className="notice">
@@ -533,18 +525,6 @@ export function PaymentPage() {
                 fee is configured.
               </div>
             )}
-            <label>
-              UPI ID
-              <input
-                value={settings.upiId}
-                placeholder="Awaiting approved campus UPI ID"
-                readOnly
-                aria-label="Configured UPI ID"
-              />
-            </label>
-            <button className="outline-button" type="button" disabled={submissionControlsLocked || !settings.upiId} onClick={() => void navigator.clipboard?.writeText(settings.upiId)}>
-              Copy UPI ID
-            </button>
             <div className="payment-qr-panel" aria-label="Scan to pay"><p>Scan to pay</p>{settings.qrImageUrl ? <img className="payment-qr" src={assetUrl(settings.qrImageUrl)} alt="Campus payment QR code" /> : <div className="qr-placeholder">Approved campus payment QR will appear here</div>}</div>
             <p className="payment-verification-note">{paidEvent ? 'Submitting a UTR or receipt does not verify payment. An administrator must check the bank transaction before approving your application.' : 'Your application remains pending until an administrator reviews it.'}</p>
             <label>
