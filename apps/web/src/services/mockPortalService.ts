@@ -343,6 +343,9 @@ export function createMockPortalService(): PortalService {
         });
       return structuredClone(registration);
     },
+    async getRegistrationAttemptStatus() {
+      return { status: 'not_found' };
+    },
     async getRegistration(reference) {
       return structuredClone(
         registrations.find((item) => item.reference === reference),

@@ -34,9 +34,11 @@ export const service = import.meta.env.TEST ? createMockPortalService() : create
 export type Role = 'ADMIN' | 'HOD' | 'OPERATOR';
 type Store = {
   events: Event[];
+  eventsLoading: boolean;
+  eventsError: string | null;
+  retryEvents: () => Promise<void>;
   departments: Department[];
   registrations: Registration[];
-  loadError: string | null;
   settings: PortalSettings;
   auth: boolean;
   role: Role;
@@ -57,9 +59,10 @@ export function usePortal() {
 }
 function Provider({ children }: { children: ReactNode }) {
   const [events, setEvents] = useState(import.meta.env.TEST ? mockEvents : []);
+  const [eventsLoading, setEventsLoading] = useState(!import.meta.env.TEST);
+  const [eventsError, setEventsError] = useState<string | null>(null);
   const [departments, setDepartments] = useState(import.meta.env.TEST ? mockDepartments : []);
   const [registrations, setRegistrations] = useState<Registration[]>([]);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [settings, setSettings] = useState<PortalSettings>(import.meta.env.TEST
     ? { festivalName: 'ZEAL', edition: '25.0', startsOn: '2027-02-18', endsOn: '2027-02-19', timezone: 'Asia/Kolkata', upiId: '', contactEmail: 'contact@example.test', contactPhone: '+919999999999', heroAsset: '/assets/hero-stage.png', logoAsset: '/assets/mangalmay-logo.webp' }
     : { festivalName: 'ZEAL', edition: '25.0', startsOn: '2027-02-18', endsOn: '2027-02-19', timezone: 'Asia/Kolkata', upiId: '', contactEmail: '', contactPhone: '', heroAsset: '/assets/hero-stage.png', logoAsset: '/assets/mangalmay-logo.webp' });
@@ -68,25 +71,30 @@ function Provider({ children }: { children: ReactNode }) {
   const [authReady, setAuthReady] = useState(import.meta.env.TEST);
   const [draft, setDraft] = useState<StudentDetailsForm | null>(null);
   const [latest, setLatest] = useState<Registration | null>(null);
-  async function refresh() {
+  async function retryEvents() {
+    if (!service) return;
+    setEventsLoading(true);
+    setEventsError(null);
     try {
-      if (service) {
-        setEvents(await service.listEvents());
-        if (role !== 'OPERATOR') setDepartments(await service.listDepartments());
-        else setDepartments([]);
-        setSettings(await service.getSettings());
-        if (auth || import.meta.env.TEST) {
-          if (role === 'OPERATOR' && !import.meta.env.TEST) {
-            const reviews = await apiRequest<{paymentProof:{id:string; registration: Registration & {applicantName:string;eventNameSnapshot:string}}}[]>('/api/payment-reviews');
-            setRegistrations(reviews.map(({paymentProof:p})=>({...p.registration,eventName:p.registration.eventNameSnapshot, student:{fullName:p.registration.applicantName,email:'',phone:'',collegeId:''}, proofId:p.id, proofPreviewUrl:`${apiBaseUrl}/api/payment-proofs/${p.id}`})));
-          } else setRegistrations(await service.listRegistrations());
-        }
-      }
-      setLoadError(null);
+      setEvents(await service.listEvents());
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unable to load portal data.';
-      setLoadError(message);
+      setEventsError(error instanceof Error ? error.message : 'The event catalogue could not be loaded.');
       throw error;
+    } finally {
+      setEventsLoading(false);
+    }
+  }
+  async function refresh() {
+    if (!service) return;
+    await retryEvents();
+    if (role !== 'OPERATOR') setDepartments(await service.listDepartments());
+    else setDepartments([]);
+    setSettings(await service.getSettings());
+    if (auth || import.meta.env.TEST) {
+      if (role === 'OPERATOR' && !import.meta.env.TEST) {
+        const reviews = await apiRequest<{paymentProof:{id:string; registration: Registration & {applicantName:string;eventNameSnapshot:string}}}[]>('/api/payment-reviews');
+        setRegistrations(reviews.map(({paymentProof:p})=>({...p.registration,eventName:p.registration.eventNameSnapshot, student:{fullName:p.registration.applicantName,email:'',phone:'',collegeId:''}, proofId:p.id, proofPreviewUrl:`${apiBaseUrl}/api/payment-proofs/${p.id}`})));
+      } else setRegistrations(await service.listRegistrations());
     }
   }
   useEffect(() => {
@@ -113,9 +121,11 @@ function Provider({ children }: { children: ReactNode }) {
     <Context.Provider
       value={{
         events,
+        eventsLoading,
+        eventsError,
+        retryEvents,
         departments,
         registrations,
-        loadError,
         settings,
         auth,
         role, setRole, authReady,

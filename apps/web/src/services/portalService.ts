@@ -40,7 +40,9 @@ export interface PortalService {
     eventId: string,
     student: StudentDetails,
     payment: PaymentDetails,
+    options?: { signal?: AbortSignal; idempotencyKey?: string },
   ): Promise<Registration>;
+  getRegistrationAttemptStatus(idempotencyKey: string): Promise<{ status: 'completed'; reference: string } | { status: 'not_found' }>;
   getRegistration(reference: string, email?: string): Promise<Registration | undefined>;
   listPaymentReviews(): Promise<PaymentReview[]>;
   reviewPayment(

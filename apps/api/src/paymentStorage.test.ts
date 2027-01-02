@@ -18,6 +18,26 @@ describe('private payment storage', () => {
     expect(await storage.read(key)).toEqual(png);
   });
 
+  it('uses one stable R2 object key per idempotent attempt and can clean up transaction rollback objects', async () => {
+    const objects = new Map<string, Buffer>();
+    const store: PrivateObjectStore = {
+      put: vi.fn(async (key, bytes) => { objects.set(key, bytes); }),
+      get: vi.fn(async (key) => objects.get(key) ?? Buffer.alloc(0)),
+      size: vi.fn(async (key) => objects.get(key)?.length),
+      delete: vi.fn(async (key) => { objects.delete(key); }),
+    };
+    const storage = createPaymentStorage({ driver: 'r2', uploadDir: 'unused', maxSize: 1024, r2: store });
+    const token = 'a'.repeat(64);
+    const first = await storage.persist(png, 'image/png', token);
+    const retry = await storage.persist(png, 'image/png', token);
+    expect(first).toBe(retry);
+    expect(store.put).toHaveBeenNthCalledWith(1, first, png, 'image/png');
+    expect(store.put).toHaveBeenNthCalledWith(2, first, png, 'image/png');
+    await storage.remove(first);
+    expect(store.delete).toHaveBeenCalledWith(first);
+    expect(objects.size).toBe(0);
+  });
+
   it('rejects mismatched content, oversize files and arbitrary paths', async () => {
     const storage = createPaymentStorage({ driver: 'r2', uploadDir: 'unused', maxSize: 10 });
     await expect(storage.persist(Buffer.from('not an image'), 'image/png')).rejects.toThrow('size limit');

@@ -1,15 +1,16 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { env } from './config/env.js';
 
-const keyPattern = /^(?:(?:r2|s3)\/)?payment\/\d{4}-\d{2}-\d{2}\/[a-f0-9]{32}\.(?:png|jpeg|webp)$/;
+const keyPattern = /^(?:(?:r2|s3)\/)?payment\/\d{4}-\d{2}-\d{2}\/[a-f0-9]{32,64}\.(?:png|jpeg|webp)$/;
 
 export interface PrivateObjectStore {
   put(key: string, bytes: Buffer, mimeType: string): Promise<void>;
   get(key: string): Promise<Buffer>;
   size(key: string): Promise<number | undefined>;
+  delete?(key: string): Promise<void>;
 }
 
 function s3Store(client: S3Client, bucket: string, encrypt: boolean): PrivateObjectStore {
@@ -25,6 +26,9 @@ function s3Store(client: S3Client, bucket: string, encrypt: boolean): PrivateObj
     async size(key) {
       const head = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
       return head.ContentLength;
+    },
+    async delete(key) {
+      await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
     },
   };
 }
@@ -67,21 +71,43 @@ export function createPaymentStorage(options: {
   r2?: PrivateObjectStore; s3?: PrivateObjectStore;
 }) {
   return {
-    async persist(bytes: Buffer, mimeType: string) {
+    async persist(bytes: Buffer, mimeType: string, stableToken?: string) {
       if (bytes.length > options.maxSize) throw Object.assign(new Error('Payment proof exceeds the upload size limit'), { status: 413 });
       const extension = validatePaymentImage(bytes, mimeType);
-      const bareKey = `payment/${new Date().toISOString().slice(0, 10)}/${randomBytes(16).toString('hex')}.${extension}`;
+      if (stableToken && !/^[a-f0-9]{32,64}$/.test(stableToken)) throw Object.assign(new Error('Invalid payment proof idempotency token'), { status: 400 });
+      const bareKey = `payment/${new Date().toISOString().slice(0, 10)}/${stableToken ?? randomBytes(16).toString('hex')}.${extension}`;
       const key = options.driver === 'local' ? bareKey : `${options.driver}/${bareKey}`;
       if (options.driver === 'local') {
         const absolute = localPath(options.uploadDir, key);
         await mkdir(path.dirname(absolute), { recursive: true });
-        await writeFile(absolute, bytes, { flag: 'wx' });
+        try { await writeFile(absolute, bytes, { flag: 'wx' }); }
+        catch (error) {
+          await unlink(absolute).catch(() => undefined);
+          throw error;
+        }
       } else {
         const store = options.driver === 'r2' ? options.r2 : options.s3;
         if (!store) throw Object.assign(new Error('Private object storage is not configured'), { status: 503 });
-        await store.put(key, bytes, mimeType);
+        try { await store.put(key, bytes, mimeType); }
+        catch (error) {
+          await store.delete?.(key).catch(() => console.error('registration-payment-proof-upload-cleanup-failed'));
+          throw error;
+        }
       }
       return key;
+    },
+    async remove(key: string): Promise<void> {
+      if (!keyPattern.test(key)) throw Object.assign(new Error('Invalid payment proof key'), { status: 400 });
+      if (key.startsWith('r2/')) {
+        await options.r2?.delete?.(key);
+        return;
+      }
+      if (key.startsWith('s3/')) {
+        await options.s3?.delete?.(key);
+        return;
+      }
+      try { await unlink(localPath(options.uploadDir, key)); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     },
     async read(key: string): Promise<Buffer> {
       if (!keyPattern.test(key)) throw Object.assign(new Error('Invalid payment proof key'), { status: 400 });

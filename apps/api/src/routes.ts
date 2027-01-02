@@ -21,9 +21,16 @@ import {
     storageKeyForArtworkReference,
 } from './eventBannerStorage.js';
 import { DUPLICATE_UTR_MESSAGE, normalizeUtr } from './utr.js';
+import { findExistingRegistrationAttempt, hashIdempotencyKey, hashRegistrationRequest } from './registrationIdempotency.js';
 import { enqueueStudentEmail, enqueueStudentEmails, registrationStatusNotification, reminderAt, schedulePayload, type StudentEmail } from './emailOutbox.js';
 /* The generated Prisma input unions are intentionally narrowed at runtime by Zod before these route payloads are passed to Prisma. */
 const eventTimeSchema = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?$/, 'Use a valid Asia/Kolkata event time.').or(z.literal('')).nullable().optional().transform((value) => value === '' ? null : value);
+function publicRegistration<T extends { idempotencyKey?: string | null; idempotencyRequestHash?: string | null }>(registration: T) {
+    const publicFields = { ...registration };
+    delete publicFields.idempotencyKey;
+    delete publicFields.idempotencyRequestHash;
+    return publicFields;
+}
 export const eventBaseSchema = z.object({
     name: z.string().trim().min(2), festivalName: z.string().trim().min(2), departmentId: z.string().min(1),
     category: z.enum(['technical', 'cultural', 'general']), description: z.string(),
@@ -250,10 +257,27 @@ export function createApiRouter() {
     catch (error) {
         return next(error);
     } });
-    router.post('/registrations', upload.single('paymentScreenshot'), async (request, response, next) => { try {
+    router.post('/registrations', upload.single('paymentScreenshot'), async (request, response, next) => { let uploadedStorageKey: string | undefined; let registrationCommitted = false; let idempotencyHash = ''; let requestHash = ''; try {
         const body = registrationSchema.parse({ ...request.body, participantDetails: typeof request.body.participantDetails === 'string' ? JSON.parse(request.body.participantDetails) : request.body.participantDetails });
+        requestHash = hashRegistrationRequest(body, request.file);
+        const providedIdempotencyKey = request.get('Idempotency-Key');
+        if (providedIdempotencyKey !== undefined) {
+            const parsedKey = z.string().regex(/^[A-Za-z0-9_-]{32,128}$/).safeParse(providedIdempotencyKey);
+            if (!parsedKey.success) return response.status(400).json({ error: 'The Idempotency-Key header is invalid.' });
+            idempotencyHash = hashIdempotencyKey(parsedKey.data);
+        } else {
+            // Legacy clients cannot safely distinguish independent identical requests; keep them one-shot instead of payload-deduplicating.
+            idempotencyHash = randomBytes(32).toString('hex');
+        }
         const db = getPrisma();
-        const result = await db.$transaction(async (tx) => { const [event, settings] = await Promise.all([tx.event.findFirst({ where: { id: body.eventId, published: true, archived: false, cancelled: false } }), tx.portalSettings.findUnique({ where: { id: 'main' } })]); if (!event)
+        const alreadyCompleted = await db.registration.findUnique({ where: { idempotencyKey: idempotencyHash }, include: { college: { select: { name: true } } } });
+        if (alreadyCompleted) {
+            if (alreadyCompleted.idempotencyRequestHash !== requestHash) return response.status(409).json({ error: 'This idempotency key was already used for a different registration request.' });
+            return response.status(200).json(publicRegistration(alreadyCompleted));
+        }
+        // External object storage must not hold an interactive database transaction open.
+        if (request.file) uploadedStorageKey = await paymentStorage.persist(request.file.buffer, request.file.mimetype);
+        const result = await db.$transaction(async (tx) => { const previous = await findExistingRegistrationAttempt(() => tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${idempotencyHash}, 0)) IS NULL`, () => tx.registration.findUnique({ where: { idempotencyKey: idempotencyHash }, include: { college: { select: { name: true } } } }), requestHash); if (previous) return { registration: previous, replayed: true }; const [event, settings] = await Promise.all([tx.event.findFirst({ where: { id: body.eventId, published: true, archived: false, cancelled: false } }), tx.portalSettings.findUnique({ where: { id: 'main' } })]); if (!event)
             throw Object.assign(new Error('Event unavailable'), { status: 409 }); const availability = registrationAvailability({ environmentEnabled: env.REGISTRATION_ENABLED, globalEnabled: settings?.globalRegistrationOpen ?? true, eventEnabled: event.registrationOpen, opensAt: settings?.registrationOpensAt, closesAt: settings?.registrationClosesAt }); if (!availability.open)
             throw Object.assign(new Error(availability.message), { status: 409 });
             const groupSelected = body.participationMode === 'team';
@@ -302,21 +326,42 @@ export function createApiRouter() {
         const discountExcluded = event.participationType === 'individual' && event.pricingMode === 'individual' && event.feePaise === 5_000;
         const discountBarcodes = discountExcluded ? [] : barcodes;
         const scaledSnapshot = registrationPrice(event.feePaise, discountBarcodes.length, event.pricingMode, expectedCount, event.participationType);
-        const storageKey = request.file ? await paymentStorage.persist(request.file.buffer, request.file.mimetype) : undefined; if (body.utr) {
+        if (body.utr) {
             const matches = await tx.$queryRaw<Array<{ exists: boolean }>>`SELECT EXISTS (SELECT 1 FROM "Registration" WHERE lower(btrim("utr")) = lower(${body.utr})) AS exists`;
             if (matches[0]?.exists)
                 throw Object.assign(new Error(DUPLICATE_UTR_MESSAGE), { status: 409 });
-        } const registration = await tx.registration.create({ data: { reference: reference(), eventId: event.id, eventNameSnapshot: event.name, collegeId: leaderCollegeId, applicantName: body.fullName, applicantEmail: body.email.toLowerCase(), phone: body.phone, teamName: groupSelected ? body.teamName : undefined, teamMembers: groupSelected ? body.participantDetails.map((member) => member.fullName) : undefined, participantDetails: body.participantDetails.map((member, index) => ({ fullName: member.fullName, email: member.email, phone: member.phone, collegeId: participantColleges[index]!, collegeName: participantCollegeNameById.get(participantColleges[index]!), ...(member.otherCollegeName ? { otherCollegeName: member.otherCollegeName } : {}) })), verifiedParticipantCount: discountBarcodes.length, participationMode: body.participationMode, participantCount: expectedCount, idVerified: discountBarcodes.includes(body.mangalmayId || ''), pricingMode: event.pricingMode, utr: body.utr, ...scaledSnapshot, paymentProof: storageKey && request.file ? { create: { storageKey, mimeType: request.file.mimetype, sizeBytes: request.file.size, review: { create: {} } } } : undefined }, include: { college: { select: { name: true } } } }); if (discountBarcodes.length && event.feePaise > 0) {
+        } const storageKey = uploadedStorageKey; const registration = await tx.registration.create({ data: { reference: reference(), idempotencyKey: idempotencyHash, idempotencyRequestHash: requestHash, eventId: event.id, eventNameSnapshot: event.name, collegeId: leaderCollegeId, applicantName: body.fullName, applicantEmail: body.email.toLowerCase(), phone: body.phone, teamName: groupSelected ? body.teamName : undefined, teamMembers: groupSelected ? body.participantDetails.map((member) => member.fullName) : undefined, participantDetails: body.participantDetails.map((member, index) => ({ fullName: member.fullName, email: member.email, phone: member.phone, collegeId: participantColleges[index]!, collegeName: participantCollegeNameById.get(participantColleges[index]!), ...(member.otherCollegeName ? { otherCollegeName: member.otherCollegeName } : {}) })), verifiedParticipantCount: discountBarcodes.length, participationMode: body.participationMode, participantCount: expectedCount, idVerified: discountBarcodes.includes(body.mangalmayId || ''), pricingMode: event.pricingMode, utr: body.utr, ...scaledSnapshot, paymentProof: storageKey && request.file ? { create: { storageKey, mimeType: request.file.mimetype, sizeBytes: request.file.size, review: { create: {} } } } : undefined }, include: { college: { select: { name: true } } } }); if (discountBarcodes.length && event.feePaise > 0) {
             try { await tx.discountedRegistration.createMany({ data: discountBarcodes.map(barcode => ({ barcode, eventId: event.id, registrationId: registration.id })) }); }
             catch (error) { if (error && typeof error === 'object' && 'code' in error && error.code === 'P2002') throw Object.assign(new Error('A college barcode has already received a discount for this event'), { status: 409 }); throw error; }
-        } await tx.auditLog.create({ data: { action: 'registration.created', entity: 'Registration', entityId: registration.id, metadata: { status: 'pending', participantCount: expectedCount, participationMode: body.participationMode } } }); await enqueueStudentEmail(tx, { kind: 'registration_received', templateId: 'registration_received', idempotencyKey: `registration:${registration.id}:received:v1`, recipient: registration.applicantEmail, registrationId: registration.id, eventId: event.id, payload: { studentName: registration.applicantName, eventName: event.name, registrationReference: registration.reference, registrationDate: registration.submittedAt.toISOString(), eventDate: event.eventDate?.toISOString().slice(0, 10), startTime: event.startTime, endTime: event.endTime, venue: event.venue, status: registration.status, teamName: registration.teamName, participantCount: registration.participantCount } }); return registration; });
-        return response.status(201).json(result);
+        } await tx.auditLog.create({ data: { action: 'registration.created', entity: 'Registration', entityId: registration.id, metadata: { status: 'pending', participantCount: expectedCount, participationMode: body.participationMode } } }); await enqueueStudentEmail(tx, { kind: 'registration_received', templateId: 'registration_received', idempotencyKey: `registration:${registration.id}:received:v1`, recipient: registration.applicantEmail, registrationId: registration.id, eventId: event.id, payload: { studentName: registration.applicantName, eventName: event.name, registrationReference: registration.reference, registrationDate: registration.submittedAt.toISOString(), eventDate: event.eventDate?.toISOString().slice(0, 10), startTime: event.startTime, endTime: event.endTime, venue: event.venue, status: registration.status, teamName: registration.teamName, participantCount: registration.participantCount } }); return { registration, replayed: false }; }, { maxWait: 5000, timeout: 15000 });
+        registrationCommitted = !result.replayed;
+        if (result.replayed && uploadedStorageKey && paymentStorage.remove) {
+            await paymentStorage.remove(uploadedStorageKey).catch(() => console.error('registration-payment-proof-cleanup-failed'));
+            uploadedStorageKey = undefined;
+        }
+        return response.status(result.replayed ? 200 : 201).json(publicRegistration(result.registration));
     }
     catch (error) {
+        if (uploadedStorageKey && !registrationCommitted && paymentStorage.remove) {
+            try {
+                const committed = await getPrisma().registration.findUnique({ where: { idempotencyKey: idempotencyHash }, select: { idempotencyRequestHash: true } });
+                if (!committed || committed.idempotencyRequestHash !== requestHash) await paymentStorage.remove(uploadedStorageKey);
+            } catch { console.error('registration-payment-proof-cleanup-deferred'); }
+        }
+        if (error && typeof error === 'object' && 'status' in error && error.status === 409 && error instanceof Error && error.message.includes('idempotency key was already used')) return response.status(409).json({ error: error.message });
         if (error && typeof error === 'object' && 'code' in error && error.code === 'P2002')
             return response.status(409).json({ error: DUPLICATE_UTR_MESSAGE });
         return next(error);
     } });
+    router.post('/registrations/attempt-status', rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false }), async (request, response, next) => { try {
+        const parsedKey = z.string().regex(/^[A-Za-z0-9_-]{32,128}$/).safeParse(request.get('Idempotency-Key'));
+        if (!parsedKey.success) return response.status(400).json({ error: 'A valid Idempotency-Key header is required.' });
+        const idempotencyKey = hashIdempotencyKey(parsedKey.data);
+        const registration = await getPrisma().$transaction(async (tx) => {
+            return findExistingRegistrationAttempt(() => tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${idempotencyKey}, 0)) IS NULL`, () => tx.registration.findUnique({ where: { idempotencyKey }, select: { reference: true, idempotencyRequestHash: true } }));
+        });
+        return response.json(registration ? { status: 'completed', reference: registration.reference } : { status: 'not_found' });
+    } catch (error) { return next(error); } });
     router.get('/registrations/:reference', async (request, response, next) => { try {
         const email = z.string().trim().pipe(z.email()).transform(value => value.toLowerCase()).safeParse(request.query.email);
         if (!email.success)
@@ -518,7 +563,8 @@ export function createApiRouter() {
             const assignments = await getPrisma().userDepartmentAssignment.findMany({ where: { userId: request.user!.id }, select: { departmentId: true } });
             where.event = { departmentId: { in: assignments.map((a) => a.departmentId) } };
         }
-        return response.json(await getPrisma().registration.findMany({ where, include: { event: true, college: true, paymentProof: { include: { review: true } } }, orderBy: { submittedAt: 'desc' } }));
+        const rows = await getPrisma().registration.findMany({ where, include: { event: true, college: true, paymentProof: { include: { review: true } } }, orderBy: { submittedAt: 'desc' } });
+        return response.json(rows.map(publicRegistration));
     }
     catch (error) {
         return next(error);
@@ -731,7 +777,7 @@ export function createApiRouter() {
                     await enqueueStudentEmail(tx, notification);
                 return updated;
             });
-            return response.json(result);
+            return response.json(publicRegistration(result));
         }
         catch (error) {
             return next(error);

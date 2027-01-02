@@ -3,12 +3,15 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { createApp } from './app.js';
 import { getPrisma } from './config/database.js';
+import { acquireDatabaseTestLock } from './databaseTestLock.js';
 
 const db = getPrisma();
 const suffix = randomBytes(6).toString('hex');
 const references: string[] = [];
 const eventIds: string[] = [];
 const app = createApp();
+let releaseDatabaseTestLock: (() => Promise<void>) | undefined;
+let originalRegistrationWindow: { globalRegistrationOpen: boolean; registrationOpensAt: string; registrationClosesAt: string } | null = null;
 let collegeId = '';
 let departmentId = '';
 
@@ -27,7 +30,7 @@ async function createEvent(participationType: 'individual' | 'group' | 'individu
 }
 
 async function submit(eventId: string, options: { mode?: 'individual' | 'team'; count?: number; participants?: unknown[]; teamName?: string; manipulatedAmount?: string } = {}) {
-  let call = request(app).post('/api/registrations')
+  let call = request(app).post('/api/registrations').set('Idempotency-Key', randomBytes(16).toString('hex'))
     .field('eventId', eventId)
     .field('fullName', `Leader ${suffix}`)
     .field('email', `leader-${suffix}-${references.length}@example.test`)
@@ -45,6 +48,10 @@ async function submit(eventId: string, options: { mode?: 'individual' | 'team'; 
 
 describe('dynamic participation API (isolated database fixture)', () => {
   beforeAll(async () => {
+    releaseDatabaseTestLock = await acquireDatabaseTestLock();
+    const settings = await db.portalSettings.findUnique({ where: { id: 'main' }, select: { globalRegistrationOpen: true, registrationOpensAt: true, registrationClosesAt: true } });
+    if (settings) originalRegistrationWindow = settings;
+    await db.portalSettings.upsert({ where: { id: 'main' }, create: { id: 'main', globalRegistrationOpen: true, registrationOpensAt: '', registrationClosesAt: '' }, update: { globalRegistrationOpen: true, registrationOpensAt: '', registrationClosesAt: '' } });
     const [department, college] = await Promise.all([db.department.findFirst(), db.college.findFirst()]);
     if (!department || !college) throw new Error('Isolated test database must be seeded before this suite.');
     departmentId = department.id;
@@ -59,7 +66,9 @@ describe('dynamic participation API (isolated database fixture)', () => {
       await db.registration.deleteMany({ where: { reference: { in: references } } });
     }
     if (eventIds.length) await db.event.deleteMany({ where: { id: { in: eventIds } } });
+    if (originalRegistrationWindow) await db.portalSettings.update({ where: { id: 'main' }, data: originalRegistrationWindow });
     await db.$disconnect();
+    await releaseDatabaseTestLock?.();
   });
 
   it('accepts exactly one participant for Individual and rejects group mode there', async () => {

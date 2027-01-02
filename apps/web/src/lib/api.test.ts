@@ -72,4 +72,23 @@ describe('API transport', () => {
     expect(unauthorized).not.toHaveBeenCalled();
     window.removeEventListener('zeal:unauthorized', unauthorized);
   });
+
+  it('classifies network, timeout, and validation responses without retrying requests', async () => {
+    vi.stubEnv('DEV', false);
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockRejectedValueOnce(new DOMException('Aborted', 'AbortError'))
+      .mockResolvedValueOnce(new Response('{"error":"Enter the UTR"}', { status: 400, headers: { 'Content-Type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { apiRequest } = await import('./api');
+
+    await expect(apiRequest('/api/events')).rejects.toMatchObject({ kind: 'network' });
+    const controller = new AbortController();
+    controller.abort('zeal-submission-timeout');
+    await expect(apiRequest('/api/registrations', { method: 'POST', signal: controller.signal })).rejects.toMatchObject({ kind: 'timeout' });
+    await expect(apiRequest('/api/registrations', { method: 'POST' })).rejects.toMatchObject({
+      kind: 'http', status: 400, message: 'Enter the UTR',
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
 });

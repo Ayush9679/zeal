@@ -4,12 +4,16 @@ import {
   fireEvent,
   waitFor,
   within,
+  act,
 } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { App, service } from './App';
 import { mockEvents } from './services/mockPortalService';
-import type { Event } from './types/portal';
+import { EventCardsState } from './pages/public/Public';
+import { ApiRequestError } from './lib/api';
+import type { Event, Registration } from './types/portal';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -256,6 +260,190 @@ describe('application', () => {
     const { container } = render(<App />);
     await settleRoute();
     expect(container.querySelector('.announcement')?.textContent).toContain('18–19 February 2027');
+  });
+  it('filters featured events by name or festival name, category, and department together', async () => {
+    window.history.pushState({}, '', '/');
+    const { container } = render(<App />);
+    await settleRoute();
+
+    const search = screen.getByRole('textbox', { name: 'Search featured events' });
+    const category = screen.getByRole('combobox', { name: 'Featured event category' });
+    expect(search).toHaveAttribute('placeholder', 'Search events...');
+    expect(within(category).getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'All Categories', 'Technical', 'Cultural', 'Management',
+    ]);
+    expect(container.querySelector('.event-grid .event-card h3')).toHaveTextContent('Turbo AI Challenge');
+
+    fireEvent.change(search, { target: { value: 'robo race' } });
+    expect(screen.getByRole('heading', { name: 'Robo Race' })).toBeInTheDocument();
+    expect(container.querySelectorAll('.event-grid .event-card')).toHaveLength(1);
+    fireEvent.change(search, { target: { value: 'sPeEdBoT' } });
+    expect(screen.getByRole('heading', { name: 'Robo Race' })).toBeInTheDocument();
+    expect(container.querySelectorAll('.event-grid .event-card')).toHaveLength(1);
+
+    fireEvent.change(category, { target: { value: 'technical' } });
+    fireEvent.click(screen.getByRole('button', { name: 'B.Tech' }));
+    expect(container.querySelectorAll('.event-grid .event-card')).toHaveLength(1);
+    expect(screen.getByRole('heading', { name: 'Robo Race' })).toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: 'nothing matches this' } });
+    expect(screen.getByRole('status')).toHaveTextContent('No featured events match your filters.');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(search).toHaveValue('');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+  it('maps Management to general events while retaining featured order when filters are inactive', async () => {
+    window.history.pushState({}, '', '/');
+    const { container } = render(<App />);
+    await settleRoute();
+    const category = screen.getByRole('combobox', { name: 'Featured event category' });
+
+    expect([...container.querySelectorAll('.event-grid .event-card h3')].slice(0, 2).map((heading) => heading.textContent)).toEqual([
+      'Turbo AI Challenge', 'INNO Quest',
+    ]);
+    fireEvent.change(category, { target: { value: 'management' } });
+    expect(screen.getByRole('heading', { name: 'INNO Quest' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Turbo AI Challenge' })).not.toBeInTheDocument();
+  });
+  it('shows event skeletons during a delayed load, then shows cards, empty results, and retryable failures', async () => {
+    const retry = vi.fn();
+    const view = render(<MemoryRouter><EventCardsState events={[]} loading error={null} onRetry={retry} empty={<p>No events found</p>} /></MemoryRouter>);
+    expect(screen.getByRole('status', { name: 'Loading events' })).toBeInTheDocument();
+    expect(view.container.querySelectorAll('.event-card-skeleton')).toHaveLength(8);
+    expect(view.container.querySelector('.event-skeleton-grid button')).toBeNull();
+    expect(screen.queryByText('No events found')).not.toBeInTheDocument();
+
+    view.rerender(<MemoryRouter><EventCardsState events={[mockEvents[0]]} loading={false} error={null} onRetry={retry} empty={<p>No events found</p>} /></MemoryRouter>);
+    expect(await screen.findByRole('heading', { name: 'Turbo AI Challenge' })).toBeInTheDocument();
+    expect(view.container.querySelectorAll('.event-card-skeleton')).toHaveLength(0);
+
+    view.rerender(<MemoryRouter><EventCardsState events={[]} loading={false} error={null} onRetry={retry} empty={<p>No events found</p>} /></MemoryRouter>);
+    expect(screen.getByText('No events found')).toBeInTheDocument();
+    view.rerender(<MemoryRouter><EventCardsState events={[]} loading={false} error="The catalogue request failed." onRetry={retry} empty={<p>No events found</p>} /></MemoryRouter>);
+    expect(screen.getByRole('alert')).toHaveTextContent('The catalogue request failed.');
+    expect(screen.queryByText('No events found')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry loading events' }));
+    expect(retry).toHaveBeenCalledOnce();
+  });
+  it('locks payment submission synchronously and navigates once with the authoritative reference', async () => {
+    const fixture: Event = { ...mockEvents[0], id: 'submit-lock-test', slug: 'submit-lock-test', name: 'Submit Lock Test', festivalName: 'ZEAL', fee: 0, participationType: 'individual' };
+    mockEvents.push(fixture);
+    let resolveSubmission!: (registration: Registration) => void;
+    const pending = new Promise<Registration>((resolve) => { resolveSubmission = resolve; });
+    const submit = vi.spyOn(service, 'submitRegistration').mockReturnValue(pending);
+    try {
+      window.history.pushState({}, '', '/register?event=submit-lock-test');
+      render(<App />);
+      await settleRoute();
+      fireEvent.change(screen.getByLabelText('Full Name'), { target: { value: 'Sample Applicant' } });
+      fireEvent.change(screen.getByLabelText('Email Address'), { target: { value: 'sample@example.test' } });
+      fireEvent.change(screen.getByLabelText('Mobile Number'), { target: { value: '9999999999' } });
+      fireEvent.change(screen.getByRole('combobox', { name: 'College / Institution' }), { target: { value: 'amity-university' } });
+      fireEvent.click(screen.getByRole('button', { name: /Continue to Payment/ }));
+      await screen.findByText('PAYMENT SUMMARY');
+      const submitButton = screen.getByRole('button', { name: 'Submit Application' });
+      const paymentForm = submitButton.closest('form')!;
+      fireEvent.submit(paymentForm);
+      fireEvent.submit(paymentForm);
+
+      await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+      expect(screen.getByRole('button', { name: /Submitting Application/ })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled();
+      expect(screen.getByLabelText('UTR / Transaction Reference Number')).toBeDisabled();
+      expect([...paymentForm.querySelectorAll<HTMLInputElement>('input[type="file"]')].every((input) => input.disabled)).toBe(true);
+      expect(screen.getByRole('status')).toHaveTextContent('Do not refresh or close this page');
+
+      await act(async () => resolveSubmission({
+        reference: 'Z25-AUTHORITATIVE-123', eventId: fixture.id, eventName: fixture.name,
+        student: { fullName: 'Sample Applicant', email: 'sample@example.test', phone: '9999999999', collegeId: 'amity-university' },
+        idVerified: false, originalFeePaise: 0, discountPaise: 0, payablePaise: 0,
+        pricingMode: 'individual', status: 'pending', submittedAt: '2027-01-02T00:00:00.000Z',
+      }));
+      expect(await screen.findByRole('heading', { name: 'Application Submitted' })).toBeInTheDocument();
+      expect(screen.getByText('Z25-AUTHORITATIVE-123')).toBeInTheDocument();
+    } finally {
+      mockEvents.splice(mockEvents.indexOf(fixture), 1);
+      submit.mockRestore();
+    }
+  });
+  it('preserves payment details after deterministic failure and safely retries an uncommitted uncertain request with the same key', async () => {
+    const fixture: Event = { ...mockEvents[0], id: 'submit-recovery-test', slug: 'submit-recovery-test', name: 'Submit Recovery Test', festivalName: 'ZEAL', fee: 0, participationType: 'individual' };
+    mockEvents.push(fixture);
+    const submit = vi.spyOn(service, 'submitRegistration');
+    try {
+      window.history.pushState({}, '', '/register?event=submit-recovery-test');
+      render(<App />);
+      await settleRoute();
+      fireEvent.change(screen.getByLabelText('Full Name'), { target: { value: 'Sample Applicant' } });
+      fireEvent.change(screen.getByLabelText('Email Address'), { target: { value: 'sample@example.test' } });
+      fireEvent.change(screen.getByLabelText('Mobile Number'), { target: { value: '9999999999' } });
+      fireEvent.change(screen.getByRole('combobox', { name: 'College / Institution' }), { target: { value: 'amity-university' } });
+      fireEvent.click(screen.getByRole('button', { name: /Continue to Payment/ }));
+      await screen.findByText('PAYMENT SUMMARY');
+      const utr = screen.getByLabelText('UTR / Transaction Reference Number');
+      fireEvent.change(utr, { target: { value: 'SAFE-RETRY-UTR' } });
+
+      submit.mockRejectedValueOnce(new ApiRequestError('College could not be found.', 'http', 400));
+      fireEvent.click(screen.getByRole('button', { name: 'Submit Application' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('College could not be found.');
+      expect(utr).toHaveValue('SAFE-RETRY-UTR');
+      expect(screen.getByRole('button', { name: 'Submit Application' })).toBeEnabled();
+
+      const status = vi.spyOn(service, 'getRegistrationAttemptStatus').mockResolvedValue({ status: 'not_found' });
+      submit.mockRejectedValueOnce(new ApiRequestError('Network failed.', 'network'));
+      fireEvent.click(screen.getByRole('button', { name: 'Submit Application' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('You can safely retry');
+      expect(screen.getByRole('button', { name: 'Submit Application' })).toBeEnabled();
+      expect(submit).toHaveBeenCalledTimes(2);
+      const uncertainKey = submit.mock.calls[1]?.[3]?.idempotencyKey;
+      expect(uncertainKey).toMatch(/^[a-f0-9]{32}$/);
+      status.mockRestore();
+      submit.mockRejectedValueOnce(new ApiRequestError('Retry details were rejected.', 'http', 400));
+      fireEvent.click(screen.getByRole('button', { name: 'Submit Application' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Retry details were rejected.');
+      expect(submit.mock.calls[2]?.[3]?.idempotencyKey).toBe(uncertainKey);
+      submit.mockResolvedValueOnce({
+        reference: 'Z25-RETRIED-456', eventId: fixture.id, eventName: fixture.name,
+        student: { fullName: 'Sample Applicant', email: 'sample@example.test', phone: '9999999999', collegeId: 'amity-university' },
+        idVerified: false, originalFeePaise: 0, discountPaise: 0, payablePaise: 0,
+        pricingMode: 'individual', status: 'pending', submittedAt: '2027-01-02T00:00:00.000Z',
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Submit Application' }));
+      await screen.findByRole('heading', { name: 'Application Submitted' });
+      expect(submit.mock.calls[3]?.[3]?.idempotencyKey).toBe(uncertainKey);
+      expect(screen.getByText('Z25-RETRIED-456')).toBeInTheDocument();
+    } finally {
+      mockEvents.splice(mockEvents.indexOf(fixture), 1);
+      submit.mockRestore();
+    }
+  });
+  it('retains the attempt key when a reloaded payment page initially finds no committed registration', async () => {
+    const storageKey = 'zeal.registration-attempt.v1';
+    const key = 'a'.repeat(32);
+    window.sessionStorage.setItem(storageKey, key);
+    const status = vi.spyOn(service, 'getRegistrationAttemptStatus')
+      .mockResolvedValueOnce({ status: 'not_found' })
+      .mockResolvedValueOnce({ status: 'completed', reference: 'Z25-RECOVERED-790' });
+    try {
+      window.history.pushState({}, '', '/payment');
+      render(<App />);
+      expect(await screen.findByText(/previous request may still be in progress/i)).toBeInTheDocument();
+      expect(window.sessionStorage.getItem(storageKey)).toBe(key);
+      fireEvent.click(screen.getByRole('button', { name: 'Check Submission Status' }));
+      expect(await screen.findByText('Z25-RECOVERED-790')).toBeInTheDocument();
+      expect(status.mock.calls).toEqual([[key], [key]]);
+      expect(window.sessionStorage.getItem(storageKey)).toBeNull();
+    } finally {
+      status.mockRestore();
+      window.sessionStorage.removeItem(storageKey);
+    }
+  });
+  it('shows a recovered authoritative reference after a page reload', async () => {
+    window.history.pushState({}, '', '/application-submitted?reference=Z25-RECOVERED-789');
+    render(<App />);
+    await settleRoute();
+    expect(await screen.findByRole('heading', { name: 'Application Submitted' })).toBeInTheDocument();
+    expect(screen.getByText('Z25-RECOVERED-789')).toBeInTheDocument();
   });
   it('filters the catalogue by search without a department filter', async () => {
     window.history.pushState({}, '', '/events');

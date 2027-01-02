@@ -274,6 +274,43 @@ img {
   background: #70145b;
 }
 
+.submission-spinner {
+  flex: 0 0 auto;
+  animation: zeal-submit-spin 0.85s linear infinite;
+}
+
+@keyframes zeal-submit-spin {
+  to { transform: rotate(360deg); }
+}
+
+.submission-pending,
+.submission-error,
+.submission-uncertain {
+  margin: 16px 0 0;
+  padding: 13px 15px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.submission-pending {
+  color: var(--primary);
+  background: var(--pink);
+}
+
+.submission-error {
+  color: #7a1e30;
+  background: #fff7f8;
+  border-color: #edc8cf;
+}
+
+.submission-uncertain {
+  color: #6c3c08;
+  background: #fff9ed;
+  border-color: #ead6aa;
+}
+
 .disabled-button {
   opacity: 0.55;
   cursor: not-allowed;
@@ -461,6 +498,94 @@ img {
   border-color: var(--primary);
 }
 
+.featured-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(210px, 250px);
+  align-items: center;
+  gap: 12px;
+  max-width: 100%;
+  margin: -8px 0 22px;
+}
+
+.featured-search {
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  color: var(--muted);
+}
+
+.featured-search input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  color: #241c24;
+  background: transparent;
+}
+
+.featured-search-clear {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--primary);
+  background: var(--pink);
+}
+
+.featured-search-clear:focus-visible,
+.featured-category select:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.featured-category {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  color: var(--muted);
+  background: #fff;
+  font-size: 0.85rem;
+}
+
+.featured-category span {
+  flex: 0 0 auto;
+}
+
+.featured-category select {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  color: #241c24;
+  background: transparent;
+  font-weight: 500;
+}
+
+.featured-empty {
+  display: grid;
+  min-height: 120px;
+  margin: 0;
+  padding: 24px;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  color: var(--muted);
+  background: var(--warm);
+  text-align: center;
+}
+
 /* Event cards */
 
 .event-grid {
@@ -486,6 +611,92 @@ img {
     transform 220ms ease,
     box-shadow 220ms ease,
     border-color 220ms ease;
+}
+
+.event-card-skeleton {
+  pointer-events: none;
+}
+
+.skeleton-block {
+  display: block;
+  border-radius: 7px;
+  background: linear-gradient(100deg, #f3e7f0 22%, #fbf8fa 38%, #f3e7f0 56%);
+  background-size: 220% 100%;
+  animation: zeal-skeleton-shimmer 1.45s ease-in-out infinite;
+}
+
+.skeleton-art {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+}
+
+.skeleton-title-lines {
+  display: grid;
+  gap: 9px;
+  width: min(100%, 245px);
+  padding: 2px 0 8px;
+}
+
+.skeleton-line {
+  height: 12px;
+}
+
+.skeleton-title {
+  width: 84%;
+  height: 18px;
+}
+
+.skeleton-festival {
+  width: 58%;
+  height: 13px;
+}
+
+.skeleton-category {
+  width: 82px;
+  height: 13px;
+  margin: 9px 0 0;
+}
+
+.skeleton-meta {
+  margin-top: 22px;
+}
+
+.skeleton-meta-value {
+  width: 72%;
+  margin-top: 8px;
+}
+
+.skeleton-card-actions > * {
+  height: 42px;
+  border-radius: 10px;
+}
+
+.event-skeleton-grid {
+  overflow: hidden;
+}
+
+.event-load-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 18px 20px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--warm);
+  color: var(--muted);
+}
+
+.event-load-error p {
+  flex: 1 1 240px;
+  margin: 0;
+}
+
+@keyframes zeal-skeleton-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -120% 0; }
 }
 
 .event-art-frame {
@@ -2180,6 +2391,11 @@ th {
   .section-heading {
     align-items: start;
     flex-direction: column;
+  }
+
+  .featured-controls {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: -10px;
   }
 
   .steps {

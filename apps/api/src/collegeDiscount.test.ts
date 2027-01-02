@@ -1,23 +1,28 @@
-﻿import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 
 const fixtures = vi.hoisted(() => {
   const tx = {
     event: { findFirst: vi.fn() }, portalSettings: { findUnique: vi.fn() },
     college: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), upsert: vi.fn(), count: vi.fn() }, collegeStudent: { count: vi.fn(), findUnique: vi.fn() },
-    registration: { create: vi.fn() }, discountedRegistration: { createMany: vi.fn() },
+    registration: { create: vi.fn(), findUnique: vi.fn().mockResolvedValue(null) }, discountedRegistration: { createMany: vi.fn() },
     auditLog: { create: vi.fn() }, outboxEmail: { createMany: vi.fn() }, $queryRaw: vi.fn(),
   };
-  return { tx, db: { ...tx, $transaction: vi.fn(async (fn) => fn(tx)) } };
+  const db = { ...tx, $transaction: vi.fn(async (fn) => fn(tx)), registration: { ...tx.registration, findUnique: vi.fn().mockResolvedValue(null) } };
+  const paymentStorage = { persist: vi.fn().mockResolvedValue('private/test'), remove: vi.fn().mockResolvedValue(undefined) };
+  return { tx, db, paymentStorage };
 });
 vi.mock('./config/database.js', () => ({ getPrisma: () => fixtures.db }));
 vi.mock('./config/env.js', () => ({ env: { NODE_ENV: 'test', FRONTEND_URL: 'http://localhost:5173', REGISTRATION_ENABLED: true, MAX_UPLOAD_SIZE: 5242880 } }));
-vi.mock('./paymentStorage.js', () => ({ paymentStorage: { persist: vi.fn().mockResolvedValue('private/test') } }));
+vi.mock('./paymentStorage.js', () => ({ paymentStorage: fixtures.paymentStorage }));
 import { createApp } from './app.js';
 
 const member = { fullName: 'Second Person', email: 'second@example.test', phone: '9999999998', collegeId: 'mangalmay' };
-function submit(details: object[], leaderBarcode?: string, otherCollegeName?: string, mode: 'individual' | 'team' = 'team', manipulatedAmount?: string) {
-  let call = request(createApp()).post('/api/registrations').field('eventId', 'event').field('fullName', 'First Person').field('email', 'first@example.test').field('phone', '9999999999').field('collegeId', leaderBarcode ? 'mangalmay' : 'college').field('participationMode', mode).field('participantCount', String(mode === 'individual' ? 1 : 1 + details.length)).field('participantDetails', JSON.stringify(details)).field('utr', 'TEST-UTR').attach('paymentScreenshot', Buffer.from('test'), { filename: 'receipt.png', contentType: 'image/png' });
+function submit(details: object[], leaderBarcode?: string, otherCollegeName?: string, mode: 'individual' | 'team' = 'team', manipulatedAmount?: string, idempotencyKey: string | null = randomUUID()) {
+  let call = request(createApp()).post('/api/registrations');
+  if (idempotencyKey) call = call.set('Idempotency-Key', idempotencyKey);
+  call = call.field('eventId', 'event').field('fullName', 'First Person').field('email', 'first@example.test').field('phone', '9999999999').field('collegeId', leaderBarcode ? 'mangalmay' : 'college').field('participationMode', mode).field('participantCount', String(mode === 'individual' ? 1 : 1 + details.length)).field('participantDetails', JSON.stringify(details)).field('utr', 'TEST-UTR').attach('paymentScreenshot', Buffer.from('test'), { filename: 'receipt.png', contentType: 'image/png' });
   if (mode === 'team') call = call.field('teamName', 'Team');
   if (leaderBarcode) call = call.field('mangalmayId', leaderBarcode);
   if (otherCollegeName) call = call.field('otherCollegeName', otherCollegeName);
@@ -27,6 +32,11 @@ function submit(details: object[], leaderBarcode?: string, otherCollegeName?: st
 
 beforeEach(() => {
   vi.clearAllMocks();
+  fixtures.db.$transaction.mockImplementation(async (fn) => fn(fixtures.tx));
+  fixtures.db.registration.findUnique.mockResolvedValue(null);
+  fixtures.paymentStorage.persist.mockResolvedValue('private/test');
+  fixtures.paymentStorage.remove.mockResolvedValue(undefined);
+  fixtures.tx.registration.findUnique.mockResolvedValue(null);
   fixtures.tx.event.findFirst.mockResolvedValue({ id: 'event', name: 'Cook Without Fire', published: true, registrationOpen: true, participationType: 'group', minTeamSize: 2, maxTeamSize: 4, feePaise: 5000, pricingMode: 'individual' });
   fixtures.tx.portalSettings.findUnique.mockResolvedValue({ globalRegistrationOpen: true, upiId: 'example@upi', qrStorageKey: 'private/qr' });
   fixtures.tx.college.findUnique.mockImplementation(async ({ where }) => ({ id: where.id, name: where.id === 'mangalmay' ? 'Mangalmay Group of Institutions' : 'External' }));
@@ -56,6 +66,59 @@ describe('authoritative college eligibility and pricing without a database', () 
     expect(response.body.participantDetails[0]).not.toHaveProperty('course');
     expect(response.body.participantDetails[0]).not.toHaveProperty('branch');
     expect(response.body.participantDetails[0]).not.toHaveProperty('year');
+    expect(response.body).not.toHaveProperty('idempotencyKey');
+    expect(response.body).not.toHaveProperty('idempotencyRequestHash');
+    expect(fixtures.paymentStorage.persist.mock.invocationCallOrder[0]).toBeLessThan(fixtures.db.$transaction.mock.invocationCallOrder[0]);
+  });
+  it('removes only the duplicate temporary proof after a successful replay', async () => {
+    let uploadNumber = 0;
+    fixtures.paymentStorage.persist.mockImplementation(async () => `private/test-${++uploadNumber}`);
+    const key = randomUUID();
+    const first = await submit([{ ...member, mangalmayId: 'VALID-TWO' }], undefined, undefined, 'team', undefined, key);
+    const saved = await fixtures.tx.registration.create.mock.results[0]!.value;
+    fixtures.tx.registration.findUnique.mockResolvedValue(saved);
+    const replay = await submit([{ ...member, mangalmayId: 'VALID-TWO' }], undefined, undefined, 'team', undefined, key);
+    expect(first.status).toBe(201);
+    expect(replay.status).toBe(200);
+    expect(fixtures.paymentStorage.remove).toHaveBeenCalledOnce();
+    expect(fixtures.paymentStorage.remove).toHaveBeenCalledWith('private/test-2');
+    expect(saved.paymentProof.create.storageKey).toBe('private/test-1');
+  });
+  it('does not open a database transaction when the R2 upload fails', async () => {
+    fixtures.paymentStorage.persist.mockRejectedValueOnce(new Error('R2 unavailable'));
+    const response = await submit([{ ...member, mangalmayId: 'VALID-TWO' }]);
+    expect(response.status).toBe(500);
+    expect(fixtures.db.$transaction).not.toHaveBeenCalled();
+    expect(fixtures.tx.registration.create).not.toHaveBeenCalled();
+  });
+  it('cleans its own temporary proof after a database failure', async () => {
+    fixtures.db.$transaction.mockRejectedValueOnce(new Error('isolated database failure'));
+    const response = await submit([{ ...member, mangalmayId: 'VALID-TWO' }]);
+    expect(response.status).toBe(500);
+    expect(fixtures.paymentStorage.remove).toHaveBeenCalledWith('private/test');
+    expect(fixtures.tx.registration.create).not.toHaveBeenCalled();
+  });
+  it('returns the original application for a matching replay and rejects changed payload reuse', async () => {
+    const key = randomUUID();
+    const first = await submit([{ ...member, mangalmayId: 'VALID-TWO' }], undefined, undefined, 'team', undefined, key);
+    expect(first.status).toBe(201);
+    const original = await fixtures.tx.registration.create.mock.results[0]!.value;
+    fixtures.tx.registration.findUnique.mockResolvedValue(original);
+    const replay = await submit([{ ...member, mangalmayId: 'VALID-TWO' }], undefined, undefined, 'team', undefined, key);
+    expect(replay.status).toBe(200);
+    expect(replay.body.reference).toBe(first.body.reference);
+    expect(fixtures.tx.registration.create).toHaveBeenCalledOnce();
+    const changed = await submit([{ ...member, fullName: 'Different Person', mangalmayId: 'VALID-TWO' }], undefined, undefined, 'team', undefined, key);
+    expect(changed.status).toBe(409);
+    expect(fixtures.tx.registration.create).toHaveBeenCalledOnce();
+  });
+  it('does not deduplicate independent legacy submissions that omit an idempotency key', async () => {
+    const first = await submit([{ ...member, mangalmayId: 'VALID-TWO' }], undefined, undefined, 'team', undefined, null);
+    const replay = await submit([{ ...member, mangalmayId: 'VALID-TWO' }], undefined, undefined, 'team', undefined, null);
+    expect(first.status).toBe(201);
+    expect(replay.status).toBe(201);
+    expect(replay.body.reference).not.toBe(first.body.reference);
+    expect(fixtures.tx.registration.create).toHaveBeenCalledTimes(2);
   });
   it('charges an individual ₹50 event at full price and never creates a barcode claim', async () => {
     fixtures.tx.event.findFirst.mockResolvedValue({ id: 'event', name: 'Individual fixture', published: true, registrationOpen: true, participationType: 'individual', minTeamSize: 1, maxTeamSize: 1, feePaise: 5000, pricingMode: 'individual' });

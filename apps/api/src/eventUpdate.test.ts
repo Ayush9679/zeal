@@ -5,6 +5,7 @@ import request from 'supertest';
 import { UserRole } from './generated/prisma/client.js';
 import { createApp } from './app.js';
 import { getPrisma } from './config/database.js';
+import { acquireDatabaseTestLock } from './databaseTestLock.js';
 
 const db = getPrisma();
 const app = createApp();
@@ -35,8 +36,10 @@ let originalRegistrationWindow = {
   registrationOpensAt: '',
   registrationClosesAt: '',
 };
+let releaseDatabaseTestLock: (() => Promise<void>) | undefined;
 
 beforeAll(async () => {
+  releaseDatabaseTestLock = await acquireDatabaseTestLock();
   const event = await db.event.findFirst({ where: { slug: 'coding' } });
   if (!event)
     throw new Error(
@@ -122,16 +125,17 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
-  if (!adminId || !hodId) return;
-  await adminAgent?.post('/api/auth/logout').set('x-csrf-token', adminCsrf);
-  await hodAgent?.post('/api/auth/logout').set('x-csrf-token', hodCsrf);
-  await db.portalSettings.update({
-    where: { id: 'main' },
-    data: originalRegistrationWindow,
-  });
-  await resetFixture();
-  await db.user.deleteMany({ where: { id: { in: [adminId, hodId] } } });
-  await db.$disconnect();
+  try {
+    if (!adminId || !hodId) return;
+    await adminAgent?.post('/api/auth/logout').set('x-csrf-token', adminCsrf);
+    await hodAgent?.post('/api/auth/logout').set('x-csrf-token', hodCsrf);
+    await db.portalSettings.update({ where: { id: 'main' }, data: originalRegistrationWindow });
+    await resetFixture();
+    await db.user.deleteMany({ where: { id: { in: [adminId, hodId] } } });
+    await db.$disconnect();
+  } finally {
+    await releaseDatabaseTestLock?.();
+  }
 });
 
 function patch(body: Record<string, unknown>) {

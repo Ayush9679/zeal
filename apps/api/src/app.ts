@@ -34,6 +34,7 @@ export function createApp() {
         'req.headers.cookie',
         'req.headers.x-csrf-token',
         'req.headers.x-zeal-signature',
+        'req.headers.idempotency-key',
       ],
     }),
   );

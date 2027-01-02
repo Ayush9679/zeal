@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { z } from 'zod';
-import { ArrowRight, CheckCircle2, Upload } from 'lucide-react';
+import { ArrowRight, CheckCircle2, LoaderCircle, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { service, usePortal } from '../../App';
 import {
@@ -27,7 +27,7 @@ import {
 } from '../../features/registrations/colleges';
 import { loadCollegeCatalogue } from '../../features/registrations/resolveCollege';
 import { mockStudentIdVerifier } from '../../features/registrations/verification';
-import { apiRequest } from '../../lib/api';
+import { ApiRequestError, apiRequest } from '../../lib/api';
 import { paymentStatusLabel } from '../../features/registrations/paymentStatus';
 import { isDiscountExcludedEvent } from '../../features/registrations/pricing';
 
@@ -330,9 +330,24 @@ export function RegisterPage() {
     </PublicLayout>
   );
 }
+const REGISTRATION_ATTEMPT_STORAGE_KEY = 'zeal.registration-attempt.v1';
+function storedRegistrationAttempt(): string {
+  try { return window.sessionStorage.getItem(REGISTRATION_ATTEMPT_STORAGE_KEY) || ''; }
+  catch { return ''; }
+}
+function saveRegistrationAttempt(key: string) {
+  try { window.sessionStorage.setItem(REGISTRATION_ATTEMPT_STORAGE_KEY, key); } catch { /* Current page still retains the key in memory. */ }
+}
+function clearRegistrationAttempt() {
+  try { window.sessionStorage.removeItem(REGISTRATION_ATTEMPT_STORAGE_KEY); } catch { /* Nothing to clear in memory-only mode. */ }
+}
+function newRegistrationAttemptKey() {
+  return crypto.randomUUID().replaceAll('-', '');
+}
+
 export function PaymentPage() {
   const navigate = useNavigate();
-  const { draft, events, settings, setLatest, refresh } = usePortal();
+  const { draft, events, settings, setLatest, setDraft, refresh } = usePortal();
   const selected = events.find((e) => e.id === draft?.eventId);
   const paidEvent = !!selected && selected.fee !== null && selected.fee > 0;
   const paymentConfigured = !!settings.upiId.trim() && !!settings.qrImageUrl?.trim();
@@ -348,7 +363,54 @@ export function PaymentPage() {
   });
   const [preview, setPreview] = useState<string>();
   const [drag, setDrag] = useState(false);
+  const [attemptKey, setAttemptKey] = useState(storedRegistrationAttempt);
+  const submissionLock = useRef(Boolean(storedRegistrationAttempt()));
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submissionUncertain, setSubmissionUncertain] = useState(Boolean(storedRegistrationAttempt()));
+  const [isRecoveringSubmission, setIsRecoveringSubmission] = useState(false);
+  const [submissionError, setSubmissionError] = useState('');
+  const submissionControlsLocked = isSubmitting || submissionUncertain;
+  async function recoverSubmission(key = attemptKey) {
+    if (!key || isRecoveringSubmission) return;
+    setIsRecoveringSubmission(true);
+    try {
+      const status = await service.getRegistrationAttemptStatus(key);
+      if (status.status === 'completed') {
+        if (draft) {
+          const recovered = await service.getRegistration(status.reference, draft.email).catch(() => undefined);
+          if (recovered) setLatest(recovered);
+          setDraft(null);
+        }
+        clearRegistrationAttempt();
+        setAttemptKey('');
+        navigate(`/application-submitted?reference=${encodeURIComponent(status.reference)}`, { replace: true });
+        return;
+      }
+      if (!draft) {
+        setSubmissionUncertain(true);
+        setSubmissionError('No completed application was found yet. Your previous request may still be in progress. Check its status again before starting another application.');
+        return;
+      }
+      submissionLock.current = false;
+      setSubmissionUncertain(false);
+      setSubmissionError('No completed application was found. You can safely retry; this attempt will keep the same secure request key.');
+    } catch {
+      setSubmissionUncertain(true);
+      setSubmissionError('ZEAL could not check the submission status yet. Your application may have been received. Check status again before trying another submission.');
+    } finally {
+      setIsRecoveringSubmission(false);
+    }
+  }
+  const recoveryStarted = useRef(false);
+  useEffect(() => {
+    if (attemptKey && !recoveryStarted.current) {
+      recoveryStarted.current = true;
+      void recoverSubmission(attemptKey);
+    }
+  }, []);
   function choose(f?: File) {
+    if (submissionLock.current) return;
+    setSubmissionError('');
     if (preview) URL.revokeObjectURL(preview);
     if (f && uploadPolicy && (f.size > uploadPolicy.maxBytes || !uploadPolicy.acceptedMimeTypes.includes(f.type))) {
       form.setValue('screenshot', null, { shouldValidate: true });
@@ -360,10 +422,17 @@ export function PaymentPage() {
     setPreview(f ? URL.createObjectURL(f) : undefined);
   }
   async function submit(v: PaymentDetailsForm) {
+    if (submissionLock.current) return;
     if (!draft || !selected || !service) {
       toast.error('Registration details are unavailable. Please return to event selection.');
       return;
     }
+    submissionLock.current = true;
+    setIsSubmitting(true);
+    setSubmissionError('');
+    const key = attemptKey || newRegistrationAttemptKey();
+    setAttemptKey(key);
+    saveRegistrationAttempt(key);
     const student: StudentDetails = {
       fullName: draft.fullName,
       email: draft.email,
@@ -378,21 +447,67 @@ export function PaymentPage() {
       participantCount: draft.participantCount,
       participantDetails: selected.pricingMode === 'team' ? draft.participantDetails.map(member => ({ ...member, collegeStudent: false, mangalmayId: undefined })) : draft.participantDetails,
     };
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort('zeal-submission-timeout'), 120_000);
     try {
-      const result = await service.submitRegistration(selected.id, student, { ...v, utr: v.utr.trim() });
+      const result = await service.submitRegistration(selected.id, student, { ...v, utr: v.utr.trim() }, { signal: controller.signal, idempotencyKey: key });
+      clearRegistrationAttempt();
+      setAttemptKey('');
       setLatest(result);
-      await refresh().catch((error: unknown) => toast.error(error instanceof Error ? error.message : 'Unable to refresh application data'));
-      navigate('/application-submitted');
-    } catch (error) { const message = error instanceof Error ? error.message : 'Application submission failed. Please retry.'; if (/transaction reference number has already been submitted/i.test(message)) form.setError('utr', { type: 'server', message }); toast.error(message); }
+      setDraft(null);
+      navigate('/application-submitted', { replace: true });
+      void refresh().catch((error: unknown) => toast.error(error instanceof Error ? error.message : 'Unable to refresh application data'));
+    } catch (error) {
+      const apiError = error instanceof ApiRequestError ? error : undefined;
+      const idempotencyConflict = apiError?.kind === 'http' && apiError.status === 409 && /idempotency key was already used/i.test(apiError.message);
+      const ambiguous = !!apiError && (
+        apiError.kind === 'network' || apiError.kind === 'timeout' || apiError.kind === 'response' ||
+        (apiError.kind === 'http' && ((apiError.status ?? 0) >= 500 || idempotencyConflict))
+      );
+      if (apiError?.kind === 'http' && /transaction reference number has already been submitted/i.test(apiError.message)) {
+        form.setError('utr', { type: 'server', message: apiError.message });
+      }
+      if (ambiguous) {
+        setSubmissionUncertain(true);
+        setSubmissionError(apiError?.kind === 'timeout'
+          ? 'The request timed out. Checking whether ZEAL accepted your application…'
+          : apiError?.kind === 'network'
+            ? 'The connection was interrupted. Checking whether ZEAL accepted your application…'
+            : 'The server could not confirm the result. Checking whether ZEAL accepted your application…');
+        await recoverSubmission(key);
+      } else {
+        submissionLock.current = false;
+        // A rejection of a retry only describes that request. The original may still be in flight.
+        if (!attemptKey) {
+          clearRegistrationAttempt();
+          setAttemptKey('');
+        }
+        setSubmissionError(error instanceof Error ? error.message : 'Application submission failed. Check the information and try again.');
+      }
+    } finally {
+      window.clearTimeout(timeoutId);
+      setIsSubmitting(false);
+    }
   }
   if (!draft || !selected)
     return (
       <PublicLayout>
         <main className="site-container page">
-          <h1>Start with student details</h1>
-          <Link className="button" to="/register">
-            Register
-          </Link>
+          {attemptKey ? (
+            <>
+              <h1>Check your submission</h1>
+              {submissionError && <p role="status">{submissionError}</p>}
+              <button className="outline-button" type="button" disabled={isRecoveringSubmission} onClick={() => void recoverSubmission()}>
+                {isRecoveringSubmission ? 'Checking Status…' : 'Check Submission Status'}
+              </button>
+              {!isRecoveringSubmission && submissionError && <Link to="/register">Re-enter the same registration details</Link>}
+            </>
+          ) : (
+            <>
+              <h1>Start with student details</h1>
+              <Link className="button" to="/register">Register</Link>
+            </>
+          )}
         </main>
       </PublicLayout>
     );
@@ -427,14 +542,14 @@ export function PaymentPage() {
                 aria-label="Configured UPI ID"
               />
             </label>
-            <button className="outline-button" type="button" disabled={!settings.upiId} onClick={() => void navigator.clipboard?.writeText(settings.upiId)}>
+            <button className="outline-button" type="button" disabled={submissionControlsLocked || !settings.upiId} onClick={() => void navigator.clipboard?.writeText(settings.upiId)}>
               Copy UPI ID
             </button>
             <div className="payment-qr-panel" aria-label="Scan to pay"><p>Scan to pay</p>{settings.qrImageUrl ? <img className="payment-qr" src={assetUrl(settings.qrImageUrl)} alt="Campus payment QR code" /> : <div className="qr-placeholder">Approved campus payment QR will appear here</div>}</div>
             <p className="payment-verification-note">{paidEvent ? 'Submitting a UTR or receipt does not verify payment. An administrator must check the bank transaction before approving your application.' : 'Your application remains pending until an administrator reviews it.'}</p>
             <label>
               UTR / Transaction Reference Number
-              <input {...form.register('utr')} />
+              <input disabled={submissionControlsLocked} {...form.register('utr', { onChange: () => setSubmissionError('') })} />
               {form.formState.errors.utr && (
                 <small className="error">
                   {form.formState.errors.utr.message}
@@ -443,14 +558,17 @@ export function PaymentPage() {
             </label>
             <div
               className={drag ? 'dropzone dragging' : 'dropzone'}
+              aria-disabled={submissionControlsLocked}
               onDragOver={(e) => {
                 e.preventDefault();
+                if (submissionLock.current) return;
                 setDrag(true);
               }}
               onDragLeave={() => setDrag(false)}
               onDrop={(e) => {
                 e.preventDefault();
                 setDrag(false);
+                if (submissionLock.current) return;
                 choose(e.dataTransfer.files[0]);
               }}
             >
@@ -464,6 +582,7 @@ export function PaymentPage() {
                   type="file"
                   accept="image/png,image/jpeg,image/webp"
                   hidden
+                  disabled={submissionControlsLocked}
                   onChange={(e) => choose(e.target.files?.[0])}
                 />
               </label>
@@ -476,7 +595,7 @@ export function PaymentPage() {
             {preview && (
               <div className="upload-preview">
                 <img src={preview} alt="Selected payment screenshot preview" />
-                <button type="button" onClick={() => choose()}>
+                <button type="button" disabled={submissionControlsLocked} onClick={() => choose()}>
                   Remove image
                 </button>
                 <label>
@@ -484,15 +603,20 @@ export function PaymentPage() {
                   <input
                     type="file"
                     accept="image/png,image/jpeg,image/webp"
+                    disabled={submissionControlsLocked}
                     onChange={(e) => choose(e.target.files?.[0])}
                   />
                 </label>
               </div>
             )}
+            {(isSubmitting || isRecoveringSubmission) && <p className="submission-pending" role="status">{isSubmitting ? 'Please wait. Do not refresh or close this page while your application is being submitted.' : 'Checking the secure submission status. Please wait.'}</p>}
+            {submissionError && <p className={submissionUncertain ? 'submission-uncertain' : 'submission-error'} role="alert">{submissionError}</p>}
             <div className="actions">
+              {submissionUncertain && <button className="outline-button" type="button" disabled={isRecoveringSubmission} onClick={() => void recoverSubmission()}>{isRecoveringSubmission ? 'Checking Status…' : 'Check Submission Status'}</button>}
               <button
                 className="outline-button"
                 type="button"
+                disabled={submissionControlsLocked}
                 onClick={() => navigate('/register')}
               >
                 Back
@@ -500,9 +624,10 @@ export function PaymentPage() {
               <button
                 className="button"
                 type="submit"
-                disabled={selected.fee === null || (paidEvent && (!paymentConfigured || !uploadPolicy))}
+                disabled={submissionControlsLocked || selected.fee === null || (paidEvent && (!paymentConfigured || !uploadPolicy))}
+                aria-busy={isSubmitting}
               >
-                Submit Application
+                {isSubmitting ? <><LoaderCircle className="submission-spinner" size={18} aria-hidden="true" />Submitting Application...</> : submissionUncertain ? 'Submission Status Unclear' : 'Submit Application'}
               </button>
             </div>
           </form>
@@ -537,6 +662,8 @@ export function PaymentPage() {
 }
 export function SubmittedPage() {
   const { latest, events, settings } = usePortal();
+  const [searchParams] = useSearchParams();
+  const recoveredReference = searchParams.get('reference');
   const event = events.find((e) => e.id === latest?.eventId);
   return (
     <PublicLayout>
@@ -547,7 +674,7 @@ export function SubmittedPage() {
         <div className="panel submission">
           <p className="eyebrow">REGISTRATION REFERENCE</p>
           <strong className="reference">
-            {latest?.reference ?? 'No application in this session'}
+            {latest?.reference ?? recoveredReference ?? 'No application in this session'}
           </strong>
           <dl>
             <dt>Student</dt>

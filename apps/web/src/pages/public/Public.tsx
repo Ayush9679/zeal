@@ -18,6 +18,7 @@ import { service, usePortal } from '../../App';
 import type { StudentCoordinatorContact } from '../../services/portalService';
 import type { Event, PortalSettings } from '../../types/portal';
 import { EventArtwork } from '../../components/EventArtwork';
+import { EventCardSkeletonGrid } from '../../components/EventCardSkeleton';
 import { assetUrl } from '../../lib/assetUrl';
 import {
   coordinatorName,
@@ -236,11 +237,34 @@ function EventCard({ event }: { event: Event }) {
     </article>
   );
 }
+export function EventCardsState({ events, loading, error, onRetry, empty }: {
+  events: Event[];
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
+  empty: ReactNode;
+}) {
+  if (loading) return <EventCardSkeletonGrid />;
+  if (error) return (
+    <div className="event-load-error" role="alert">
+      <p>Unable to load events: {error}</p>
+      <button className="outline-button" type="button" onClick={onRetry}>Retry loading events</button>
+    </div>
+  );
+  if (!events.length) return <>{empty}</>;
+  return <div className="event-grid">{events.map((event) => <EventCard key={event.id} event={event} />)}</div>;
+}
 export function HomePage() {
-  const { events, departments, loadError, settings } = usePortal();
+  const { events, eventsLoading, eventsError, retryEvents, departments, settings } = usePortal();
   const [dept, setDept] = useState('all');
-  const filtered = events.filter(
-    (e) => e.published && (dept === 'all' || e.departmentId === dept),
+  const [search, setSearch] = useState('');
+  const [category, setCategory] = useState('all');
+  const normalizedSearch = search.trim().toLocaleLowerCase();
+  const filtered = events.filter((event) =>
+    event.published &&
+    (dept === 'all' || event.departmentId === dept) &&
+    (category === 'all' || (category === 'management' ? event.category === 'general' : event.category === category)) &&
+    (!normalizedSearch || `${event.name} ${event.festivalName}`.toLocaleLowerCase().includes(normalizedSearch)),
   );
   return (
     <PublicLayout>
@@ -317,12 +341,47 @@ export function HomePage() {
                 ))}
               </div>
             </div>
-            {loadError && <p className="notice" role="alert">Unable to load events: {loadError}</p>}
-            <div className="event-grid">
-              {filtered.map((e) => (
-                <EventCard key={e.id} event={e} />
-              ))}
+            <div className="featured-controls">
+              <label className="search-field featured-search">
+                <Search size={18} aria-hidden="true" />
+                <input
+                  aria-label="Search featured events"
+                  placeholder="Search events..."
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+                {search && (
+                  <button
+                    className="featured-search-clear"
+                    type="button"
+                    aria-label="Clear search"
+                    onClick={() => setSearch('')}
+                  >
+                    <X size={17} aria-hidden="true" />
+                  </button>
+                )}
+              </label>
+              <label className="featured-category">
+                <span>Category</span>
+                <select
+                  aria-label="Featured event category"
+                  value={category}
+                  onChange={(event) => setCategory(event.target.value)}
+                >
+                  <option value="all">All Categories</option>
+                  <option value="technical">Technical</option>
+                  <option value="cultural">Cultural</option>
+                  <option value="management">Management</option>
+                </select>
+              </label>
             </div>
+            <EventCardsState
+              events={filtered}
+              loading={eventsLoading}
+              error={eventsError}
+              onRetry={() => { void retryEvents().catch(() => undefined); }}
+              empty={<p className="featured-empty" role="status">No featured events match your filters.</p>}
+            />
           </section>
           <section className="how-section" id="how-it-works">
             <div>
@@ -386,7 +445,7 @@ export function HomePage() {
   );
 }
 export function EventsPage() {
-  const { events, loadError } = usePortal();
+  const { events, eventsLoading, eventsError, retryEvents } = usePortal();
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('all');
   const [status, setStatus] = useState('all');
@@ -439,7 +498,7 @@ export function EventsPage() {
             <option value="closed">Closed</option>
           </select>
         </div>
-        <div className="results-bar">
+        {!eventsLoading && !eventsError && <div className="results-bar">
           {shown.length} results{' '}
           <button
             className="text-button"
@@ -451,21 +510,18 @@ export function EventsPage() {
           >
             Clear filters
           </button>
-        </div>
-        {loadError && <p className="notice" role="alert">Unable to load events: {loadError}</p>}
-        {shown.length ? (
-          <div className="event-grid">
-            {shown.map((e) => (
-              <EventCard key={e.id} event={e} />
-            ))}
-          </div>
-        ) : (
-          <div className="empty">
+        </div>}
+        <EventCardsState
+          events={shown}
+          loading={eventsLoading}
+          error={eventsError}
+          onRetry={() => { void retryEvents().catch(() => undefined); }}
+          empty={<div className="empty">
             <Search />
             <h2>No events found</h2>
             <p>Try another search or clear the filters.</p>
-          </div>
-        )}
+          </div>}
+        />
       </main>
     </PublicLayout>
   );
